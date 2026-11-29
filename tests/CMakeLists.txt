@@ -485,6 +485,17 @@ target_include_directories(settings_keys_test SYSTEM PRIVATE ${ROOT}/tools/Xenon
 sb_test(language_test SOURCES ${SB_SETTINGS_SOURCES})
 target_link_libraries(language_test PRIVATE ${SB_SETTINGS_LIBS})
 target_include_directories(language_test SYSTEM PRIVATE ${ROOT}/tools/XenonRecomp/thirdparty/tomlplusplus/include)
+# NFS: Carbon's Settings > Controls > Controller (Most Wanted's GitHub #27): the game's attrib keys, a layout's
+# rules (game/carbon/controller_layout.h, header only) and its [controller] options (user/settings.cpp built as
+# Carbon's): defaults, swaps, the settings.toml round trip. Built in both games' builds, as
+# settings_offered_carbon_test is.
+sb_test(controller_layout_carbon_test SOURCES ${SB_SETTINGS_SOURCES} ARGS ${CMAKE_CURRENT_BINARY_DIR}/controller_layout_carbon_scratch)
+target_link_libraries(controller_layout_carbon_test PRIVATE ${SB_SETTINGS_LIBS})
+target_include_directories(controller_layout_carbon_test SYSTEM PRIVATE ${ROOT}/tools/XenonRecomp/thirdparty/tomlplusplus/include)
+target_compile_definitions(controller_layout_carbon_test PRIVATE SB_GAME_CARBON=1)
+# ...the keyboard and a wheel keeping the game's own bindings while a layout is in use (game/controller_split.h),
+# and the Controls page's legend on the Controller rows (ui/controls_legend.h); header only (Most Wanted's test).
+sb_test(controller_split_test)
 # The keyboard's controls and how held keys become a pad (hid/key_map.h), header only.
 sb_test(key_map_test)
 # A USB steering wheel as the pad (hid/wheel_map.h, header only): which

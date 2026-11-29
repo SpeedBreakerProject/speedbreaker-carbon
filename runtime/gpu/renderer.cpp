@@ -282,6 +282,11 @@ namespace gpu::renderer
         constexpr VkDeviceSize kSharedPart = 128ull << 20;
         constexpr uint32_t kSharedPartBinding = 13;
         bool s_splitMemory = false;
+        // Turnip: the SM3 multiply's zero test on the exponent bits (XMUL_BITS,
+        // gpu/shader_translator.cpp): Mesa 27.0.0-devel (SteamOS 0.5.11) forms
+        // fmadz from the float form and its ir3 backend crashes on it.
+        // NFSMW_XMUL_BITS=1|0 forces the choice.
+        bool s_xmulBits = false;
         VkDescriptorBufferInfo s_sharedInfo[4]{};  // the binding(s): [0] alone, or the four parts
 
         void SetSharedInfo()
@@ -1701,7 +1706,8 @@ namespace gpu::renderer
         std::vector<uint32_t> CompileGlsl(const std::string& source, glslang_stage_t stage, std::string& log,
             const std::string& shaderPreamble = {})
         {
-            const std::string preamble = s_splitMemory ? "#define SPLIT_MEMORY\n" + shaderPreamble : shaderPreamble;
+            const std::string preamble = (s_xmulBits ? std::string("#define XMUL_BITS\n") : std::string()) +
+                (s_splitMemory ? "#define SPLIT_MEMORY\n" + shaderPreamble : shaderPreamble);
             if (!s_shaderCacheEnabled)
                 return CompileGlslUncached(source, stage, log, preamble);
             std::filesystem::path file = ShaderCacheFile(source, stage, preamble);
@@ -9297,6 +9303,10 @@ void main()
             ReadRenderScale(props);
             const char* split = std::getenv("NFSMW_SPLIT_MEMORY");
             s_splitMemory = split ? split[0] == '1' : props.limits.maxStorageBufferRange < kSharedSize;
+            const char* xmulBits = std::getenv("NFSMW_XMUL_BITS");
+            s_xmulBits = xmulBits ? xmulBits[0] == '1' : DriverId(props) == VK_DRIVER_ID_MESA_TURNIP;
+            fprintf(stderr, "[renderer] SM3 multiply: zero test on the %s (%s)\n", s_xmulBits ? "exponent bits" : "float value",
+                xmulBits ? "NFSMW_XMUL_BITS" : "the default for this driver");
             if (s_splitMemory)
                 fprintf(stderr, "[renderer] guest memory bound as 4 parts of %llu MB (storage buffers bind up to %u MB here)\n",
                     (unsigned long long)(kSharedPart >> 20), props.limits.maxStorageBufferRange >> 20);

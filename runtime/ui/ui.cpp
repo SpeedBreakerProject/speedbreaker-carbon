@@ -796,6 +796,8 @@ namespace ui
                 break;
             if (e.gbutton.button != SDL_GAMEPAD_BUTTON_BACK && e.gbutton.button != SDL_GAMEPAD_BUTTON_START)
                 break;
+            if (s_settingsOpen && e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && SettingsMenuWaitsForPad())
+                break;  // a Controller row's: it reads the controller itself
             if (ChordButton(e.gbutton.which, e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK,
                     e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN))
                 return;

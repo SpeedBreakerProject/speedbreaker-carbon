@@ -4,6 +4,29 @@ What changed in each SpeedBreaker: Carbon release, newest first. Each release's 
 start from its entry here, and the game shows the entry once, the first time a new version starts
 (offline: it's built into the game).
 
+## v0.1.4
+
+### What's new
+
+- **Controller remapping**: Settings > Controls > Controller has a row for each driving action,
+  named as Carbon's own Options > Controls names them (Brake/Reverse, Handbrake, Change View, SMS,
+  Activate Crew Member and the rest). Press A on a row, then the button you want for it; the action
+  that had that button takes the row's old one. Start cancels, X puts a row back, and Reset to
+  Default puts them all back to the game's Configuration 1. A change applies at once, even in a
+  race, and the game's own controls screen shows your buttons. Steering stays on the left stick,
+  the menus keep A and B, and the keyboard and a racing wheel keep the game's own bindings. It's
+  the remapping of SpeedBreaker for Most Wanted v0.2.8, first asked for there (its GitHub
+  issue #27), and builds on feelbadinc's work.
+
+### Fixes
+
+- Windows: the game no longer sometimes closes by itself as it starts, before its window
+  appears. On our test laptop it happened in about 4 launches in 100, and v0.1.3 did it too.
+- Steam Frame on SteamOS 0.5.11: the game crashed about 15 seconds after it started, right after
+  the intro movie, and v0.1.3 does too. The graphics driver that came with that update fails on
+  the way the game's shaders write the Xbox 360's multiply. On the Frame, SpeedBreaker now writes
+  it another way, with the same picture. Other devices are unchanged.
+
 ## v0.1.3
 
 ### Fixes

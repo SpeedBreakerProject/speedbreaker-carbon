@@ -3,6 +3,9 @@
 #include <user/paths.h>
 #include <game/game_info.h>
 #include <game/language.h>  // Settings > Game > Language: the languages
+#ifdef SB_GAME_CARBON
+#include <game/carbon/controller_layout.h>  // Controls > Controller: the pad inputs and the actions
+#endif
 
 #include <algorithm>
 #include <array>
@@ -282,6 +285,29 @@ namespace settings
             return KeyOption(id, key, label, "A second key for the same control, or none.", token);
         }
 
+#ifdef SB_GAME_CARBON
+        // Controls > Controller: every pad input an action can be on
+        // (game/carbon/controller_layout.h's Input, its token and label).
+        constexpr auto kPadInputEntries = [] {
+            std::array<EnumEntry, game::controller::kInputs> entries{};
+            for (size_t i = 0; i < game::controller::kInputs; i++)
+            {
+                const auto& in = game::controller::kInputTable[i];
+                entries[i] = { int32_t(i), in.token, in.label };
+            }
+            return entries;
+        }();
+
+        // One action's row: hidden (the page draws its own rows), live.
+        constexpr Option PadOption(Id id, const char* key, const char* label, const char* description, const char* env)
+        {
+            const auto& a = game::controller::kActionTable[size_t(id) - size_t(Id::PadGas)];
+            return { .id = id, .category = Category::Controls, .type = Type::Enum, .apply = Apply::Live, .hidden = true,
+                     .table = "controller", .key = key, .label = label, .description = description, .env = env,
+                     .defaultValue = double(int32_t(a.defaultInput)), .entries = kPadInputEntries };
+        }
+#endif
+
         // A stored or offered value as a key code: kUnknown unless it's a
         // whole number the key table knows (none included).
         constexpr uint16_t KeyCode(double v)
@@ -530,6 +556,26 @@ namespace settings
             KeyOption2(Id::KeyLeftStickClick2, "left_stick_click_2", "Left Stick Click", "none"),
             KeyOption(Id::KeyRightStickClick, "right_stick_click", "Right Stick Click", "Pressing the right stick in.", "c"),
             KeyOption2(Id::KeyRightStickClick2, "right_stick_click_2", "Right Stick Click", "none"),
+#ifdef SB_GAME_CARBON
+            // Controls > Controller (game/carbon/controller_layout.h; the page's rows): Carbon's own names, as its
+            // Options > Controls shows them (Brake/Reverse, Handbrake, Change View, SMS: Most Wanted's page says
+            // Brake / Reverse, E-Brake, Change Camera, SMS System); the keys stay the same.
+            PadOption(Id::PadGas, "accelerate", "Accelerate", "The gas. On a trigger or a stick it goes by how far; on a button, all or nothing.", "NFSMW_PAD_ACCELERATE"),
+            PadOption(Id::PadBrake, "brake", "Brake/Reverse", "Brake, and reverse from a stop. On a trigger or a stick it goes by how far; on a button, all or nothing.", "NFSMW_PAD_BRAKE"),
+            PadOption(Id::PadEbrake, "ebrake", "Handbrake", "The handbrake.", "NFSMW_PAD_EBRAKE"),
+            PadOption(Id::PadNitrous, "nitrous", "Nitrous", "Nitrous boost, while held.", "NFSMW_PAD_NITROUS"),
+            PadOption(Id::PadSpeedbreaker, "speedbreaker", "Speedbreaker", "Slows time for a moment.", "NFSMW_PAD_SPEEDBREAKER"),
+            PadOption(Id::PadShiftUp, "shift_up", "Shift Up", "A gear up (manual transmission).", "NFSMW_PAD_SHIFT_UP"),
+            PadOption(Id::PadShiftDown, "shift_down", "Shift Down", "A gear down (manual transmission).", "NFSMW_PAD_SHIFT_DOWN"),
+            PadOption(Id::PadCamera, "camera", "Change View", "The next camera view.", "NFSMW_PAD_CAMERA"),
+            PadOption(Id::PadLookBack, "look_back", "Look Back", "Looks behind the car while held.", "NFSMW_PAD_LOOK_BACK"),
+            PadOption(Id::PadCrew, "crew", "Activate Crew Member", "Calls on your crew member in a race, when one rides with you.", "NFSMW_PAD_CREW"),
+            PadOption(Id::PadReset, "reset_car", "Reset Car", "Puts the car back on the road.", "NFSMW_PAD_RESET_CAR"),
+            PadOption(Id::PadEngage, "engage", "Enter Shop / Engage Event", "Enters the shop or starts the event at hand; in a race, the standings.", "NFSMW_PAD_ENGAGE"),
+            PadOption(Id::PadPadLeft, "world_map", "World Map", "The world map.", "NFSMW_PAD_WORLD_MAP"),
+            PadOption(Id::PadPadRight, "sms", "SMS", "Your text messages.", "NFSMW_PAD_SMS"),
+            PadOption(Id::PadPadDown, "pad_down", "Unused (D-pad Down)", "The game's controls screen calls it Unused. Moving it frees D-pad Down for another action.", "NFSMW_PAD_PAD_DOWN"),
+#endif
             // Advanced
             { .id = Id::AsyncShaders, .category = Category::Advanced, .type = Type::Bool, .apply = Apply::Live,
               .table = "advanced", .key = "async_shaders", .label = "Asynchronous Shaders",

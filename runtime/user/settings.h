@@ -136,6 +136,18 @@ namespace settings
         KeyRightStickRight, KeyRightStickRight2,
         KeyLeftStickClick, KeyLeftStickClick2,
         KeyRightStickClick, KeyRightStickClick2,
+#ifdef SB_GAME_CARBON
+        // NFS: Carbon's Controls > Controller (the [controller] table): the
+        // pad input each of the game's driving actions is on
+        // (game/carbon/controller_layout.h's Input, by its token), in its
+        // Action order. Hidden: the page draws its own rows (one input per
+        // action; assigning swaps). All at their defaults (the game's
+        // drive_analog), the game's own bindings are left alone
+        // (game/carbon/controller_remap.cpp). Most Wanted's build of this
+        // source has none (its remap is its own branch's).
+        PadGas, PadBrake, PadEbrake, PadNitrous, PadSpeedbreaker, PadShiftUp, PadShiftDown,
+        PadCamera, PadLookBack, PadCrew, PadReset, PadEngage, PadPadLeft, PadPadRight, PadPadDown,
+#endif
         // Advanced
         AsyncShaders,
         PerformanceOverlay,
