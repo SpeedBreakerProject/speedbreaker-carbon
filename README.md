@@ -146,8 +146,9 @@ name): it should say OK. What changed in each release is in [CHANGELOG.md](CHANG
 - **Steam Deck, Steam Machine and Linux PCs** (the x86-64 SteamOS download): a 64-bit x86 CPU
   with AVX2 (x86-64-v3): Intel Haswell (2013) or newer, or AMD Excavator, Zen or newer. A
   Vulkan 1.2 graphics card.
-- **Steam Frame** (the arm64 SteamOS download): SteamOS on the Steam Frame, kept up to date. The
-  arm64 download is for the Frame only; it hasn't been tested on any other arm64 Linux device.
+- **Steam Frame** (the arm64 SteamOS download): SteamOS on the Steam Frame, kept up to date. Since
+  v0.1.4, SpeedBreaker: Carbon needs SteamOS 0.5.11 or later on the Frame. The arm64 download is
+  for the Frame only; it hasn't been tested on any other arm64 Linux device.
 - **Windows (beta):** Windows 10 or 11, 64-bit; a CPU with AVX2 (Intel Haswell from 2013 or
   newer, or any AMD Ryzen; without it the game says so and closes); a Vulkan 1.2 graphics card
   with a current driver.
