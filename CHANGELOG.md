@@ -4,6 +4,20 @@ What changed in each SpeedBreaker: Carbon release, newest first. Each release's 
 start from its entry here, and the game shows the entry once, the first time a new version starts
 (offline: it's built into the game).
 
+## Unreleased
+
+### What's new
+
+- **Cops in Quick Race**: Quick Race > Quick Race Options has a new last row, Cops (On/Off), in
+  the race types with Traffic Level (Circuit, Sprint and the other city races). With it on, the
+  police join the race, as Carbon's own race setup already supports: the setting was in the game,
+  saved with the other options for each race type, and the label is translated in all of the
+  disc's languages, but the menu never showed it. Off by default; it stays Off, and the row is
+  locked, in split screen and in Tracking Mode. The menu's layout has room for ten rows and
+  Circuit already had ten, so in Circuit, Cops takes the place of Tracking Mode (Ranked/Unranked,
+  for the Xbox Live leaderboards), and Circuit stays Unranked. `NFSMW_QR_COPS=0` hides the row
+  (and gives Circuit its Tracking Mode back).
+
 ## v0.1.4
 
 ### What's new
