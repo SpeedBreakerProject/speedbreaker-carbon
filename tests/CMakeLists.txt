@@ -76,6 +76,10 @@ sb_test(player_slots_test ARGS ${RT}/hid/input.cpp)
 # ppc-carbon/ (a Carbon build only); its hook is read to check it uses it.
 if(SB_GAME STREQUAL "carbon")
     sb_test(carbon_split_screen_test ARGS ${ROOT}/ppc-carbon ${RT}/game/carbon/split_screen.cpp)
+    # NFS: Carbon's Quick Race Options > Cops (game/carbon/quick_race_cops.h,
+    # header only): the game's own setting, race path and On/Off widget,
+    # checked against ppc-carbon/; its hooks are read to check they use them.
+    sb_test(carbon_quick_race_cops_test ARGS ${ROOT}/ppc-carbon ${RT}/game/carbon/quick_race_cops.cpp)
 endif()
 # The police vid-cam's side bars, the intro's black frames, the results
 # screen's backdrop and what fills the screen round them (gpu/edge_bars.h,

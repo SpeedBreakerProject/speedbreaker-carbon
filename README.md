@@ -87,6 +87,8 @@ every file. Then you race through Palmont, with things the Xbox 360 couldn't do:
   rest of the scene, instead of the console's 320x240.
 - **Two-player split screen** (Quick Race > Quick Race Options > Game Mode: Split Screen),
   with two controllers.
+- **Cops in Quick Race** (Quick Race > Quick Race Options > Cops: On), in Circuit, Sprint and
+  the other city races: a setting Carbon keeps and its races support, which its menu never showed.
 - **A guided installer.** It finds your disc image, checks that it is the right game and edition,
   and verifies all 78 files as it copies them. An interrupted install never leaves a broken game.
 - **Your controller, or the keyboard.** Controllers work as an Xbox 360 pad, with hot-plugging
