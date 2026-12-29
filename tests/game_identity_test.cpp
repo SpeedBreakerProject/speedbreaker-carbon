@@ -8,6 +8,7 @@
 // and the Windows download's names (Windows(): the exe, its resources, the
 // message boxes' log folder, make_zip.py's names).
 #include <game/game_info.h>
+#include <install/game_shortcut.h>
 #include <install/placement.h>
 #include <update/check.h>
 #include <user/paths.h>
@@ -74,6 +75,9 @@ namespace
             SB_GAME_SUPPORTED_DISC);
         CHECK(std::string_view(SB_GAME_UNSUPPORTED).find("aren't supported yet") != std::string_view::npos, "%s", SB_GAME_UNSUPPORTED);
         CHECK(std::string_view(SB_WINDOWS_EXE) == "SpeedBreaker-Carbon.exe", "%s", SB_WINDOWS_EXE);
+        CHECK(std::string_view(install::kShortcutName) == "SpeedBreaker Carbon.lnk", "%s", install::kShortcutName);
+        CHECK(install::ProgramLine("X", true) == "To play later, run SpeedBreaker-Carbon.exe in X (keep that folder), or the SpeedBreaker "
+            "Carbon shortcut in the game folder.", "%s", install::ProgramLine("X", true).c_str());
         CHECK(std::string_view(SB_WINDOWS_LOGS) == "%LOCALAPPDATA%\\SpeedBreaker Carbon\\logs", "%s", SB_WINDOWS_LOGS);
         CHECK(std::string_view(SB_IOS_APP_NAME) == "SpeedBreaker Carbon", "%s", SB_IOS_APP_NAME);
 #else
@@ -89,6 +93,9 @@ namespace
         CHECK(std::string_view(install::kPickedSubfolder) == "SpeedBreaker Game", "%s", install::kPickedSubfolder);
         CHECK(std::string_view(SB_GAME_UNSUPPORTED).empty(), "%s", SB_GAME_UNSUPPORTED);
         CHECK(std::string_view(SB_WINDOWS_EXE) == "SpeedBreaker.exe", "%s", SB_WINDOWS_EXE);
+        CHECK(std::string_view(install::kShortcutName) == "SpeedBreaker.lnk", "%s", install::kShortcutName);
+        CHECK(install::ProgramLine("X", true) == "To play later, run SpeedBreaker.exe in X (keep that folder), or the SpeedBreaker "
+            "shortcut in the game folder.", "%s", install::ProgramLine("X", true).c_str());
         CHECK(std::string_view(SB_WINDOWS_LOGS) == "%LOCALAPPDATA%\\SpeedBreaker\\logs", "%s", SB_WINDOWS_LOGS);
         CHECK(std::string_view(SB_IOS_APP_NAME) == "SpeedBreaker", "%s", SB_IOS_APP_NAME);
 #endif
@@ -113,7 +120,7 @@ namespace
         const std::string check = Read(rt + "update/check.cpp");
         CHECK(Has(check, "\"This is the newest release of \" SB_APP_NAME \".\""), "check.cpp's newest line");
         CHECK(!Has(check, "release of SpeedBreaker"), "check.cpp: no fixed name");
-        CHECK(Has(Read(rt + "ui/update_dialog.cpp"), "\"Asks GitHub whether a newer \" SB_APP_NAME \" is out."), "update_dialog.cpp");
+        CHECK(Has(Read(rt + "ui/update_dialog.cpp"), "\"Asks GitHub whether a newer \" SB_APP_NAME \" is out, "), "update_dialog.cpp");
     }
 
     // The Windows download: each game's exe name (runtime/CMakeLists.txt),
@@ -149,6 +156,14 @@ namespace
             "make_zip.py: Carbon's download names");
         CHECK(Has(zip, "\"mw\": {\"file\": \"SpeedBreaker\", \"exe\": \"SpeedBreaker\",\n           \"repository\": \"https://github.com/SpeedBreakerProject/speedbreaker\""),
             "make_zip.py: Most Wanted's names as before");
+        // zip/ holds both games' README; the script takes the build's game's
+        // and refuses another game's or version's by its first line.
+        CHECK(Has(zip, "\"readme\": \"SPEEDBREAKER\", \"document\": \"README.txt\"},\n    \"carbon\"") &&
+                Has(zip, "\"readme\": \"SPEEDBREAKER: CARBON\", \"document\": \"README-carbon.txt\"},\n}") &&
+                Has(zip, "if doc == \"README.txt\" and readme_wrong(text, GAME, version):"),
+            "make_zip.py: each game's README.txt by its name and its first line");
+        CHECK(Read(root + "/scripts/windows/zip/README.txt").rfind("SPEEDBREAKER v", 0) == 0, "zip/README.txt: Most Wanted's");
+        CHECK(Read(root + "/scripts/windows/zip/README-carbon.txt").rfind("SPEEDBREAKER: CARBON v", 0) == 0, "zip/README-carbon.txt: Carbon's");
     }
 
     // The iPhone and iPad app (scripts/ios): each game's Info.plist shows

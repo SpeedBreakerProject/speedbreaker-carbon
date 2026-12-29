@@ -16,7 +16,8 @@
 #             the checks' findings, for us: not in the zip)
 # --public    the download for everyone (a release asset) instead of a tester
 #             kit: SpeedBreaker-<version>-windows-x64-<label>.zip with a
-#             .sha256 beside it; README.txt (--docs) is the only document;
+#             .sha256 beside it; README.txt (--docs, zip/ in this folder;
+#             Carbon's is README-carbon.txt there) is the only document;
 #             SpeedBreaker.pdb is checked against the exe but NOT put in the
 #             zip (the symbols stay with the project, for crash reports); and
 #             licenses\README.txt points to the public repository's commit and
@@ -42,6 +43,7 @@
 #   - the exe isn't x64, isn't linked for the Windows subsystem, or doesn't
 #     export NvOptimusEnablement and AmdPowerXpressRequestHighPerformance;
 #   - the PDB isn't the exe's (the GUID in the exe's debug directory);
+#   - --public's README.txt starts with another game's name or version;
 #   - a file in the zip isn't one of the expected kinds, has a game-data
 #     extension (.xex .iso .bin .wmv ...), or has the SHA-256 of a game file
 #     (runtime/install/manifest.inc);
@@ -77,18 +79,32 @@ DOCS = ("README-TESTER.txt", "CHECKLIST.md", "REPORT-TEMPLATE.txt")
 PUBLIC_DOCS = ("README.txt",)
 # The game's names (see the header). "file": the zip's, the exe's (.exe/.pdb)
 # and the third-party source archive's stem; "port": licenses\README.txt's
-# line for this build.
+# line for this build; "readme": how its README.txt starts, before the version;
+# "document": that file's name in --docs (zip/ has both games').
 GAMES = {
     "mw": {"file": "SpeedBreaker", "exe": "SpeedBreaker",
            "repository": "https://github.com/SpeedBreakerProject/speedbreaker",
-           "port": "SpeedBreaker, this build: an unofficial native port of Need for Speed: Most Wanted (2005, Xbox 360)"},
+           "port": "SpeedBreaker, this build: an unofficial native port of Need for Speed: Most Wanted (2005, Xbox 360)",
+           "readme": "SPEEDBREAKER", "document": "README.txt"},
     "carbon": {"file": "SpeedBreaker-Carbon", "exe": "SpeedBreaker-Carbon",
                "repository": "https://github.com/SpeedBreakerProject/speedbreaker-carbon",
-               "port": "SpeedBreaker: Carbon, this build: an unofficial native port of Need for Speed: Carbon (2006, Xbox 360)"},
+               "port": "SpeedBreaker: Carbon, this build: an unofficial native port of Need for Speed: Carbon (2006, Xbox 360)",
+               "readme": "SPEEDBREAKER: CARBON", "document": "README-carbon.txt"},
 }
 GAME = GAMES["mw"]
 REPOSITORY = GAME["repository"]
 OPTIONAL_DOCS = ("TESTER-NOTES.txt",)
+
+
+def readme_wrong(text, game, version):
+    """Why README.txt (--public) isn't this game's for this version, or None: its first line names both."""
+    first = text.decode("utf-8", "replace").lstrip("\ufeff").split("\n", 1)[0].strip()
+    want = "%s v%s FOR WINDOWS" % (game["readme"], version)
+    if first == want or first.startswith(want + ":"):
+        return None
+    return "README.txt starts with %r, not %r: another game's or version's (--docs)" % (first, want)
+
+
 GAME_EXTENSIONS = {".xex", ".iso", ".xiso", ".god", ".bin", ".wmv", ".xmv", ".big", ".lzc", ".xma", ".xpr", ".xtl", ".stfs"}
 
 problems = []
@@ -314,6 +330,8 @@ def licenses(deps):
     entry("QR Code generator library (Project Nayuki): the download page's QR code in Settings > Advanced > "
           "Check for Updates", "MIT",
           [add("qrcodegen-LICENSE.txt", t(ROOT, "runtime", "thirdparty", "qrcodegen", "LICENSE"))])
+    entry("Zstandard (Meta): .zst files of texture mods", "BSD-3-Clause",
+          [add("zstd-LICENSE.txt", t(ROOT, "runtime", "thirdparty", "zstd", "LICENSE"))])
     entry("AMD FidelityFX Super Resolution 1 (Advanced Micro Devices): Settings > Graphics > Upscaling's FSR 1 "
           "(its shader code and constant setup, unmodified)", "MIT",
           [add("FidelityFX-FSR-LICENSE.txt", t(ROOT, "runtime", "thirdparty", "fsr1", "LICENSE.txt"))])
@@ -335,7 +353,7 @@ def licenses(deps):
 
 def licenses_readme(build_line, readme, source_zip, public=None):
     # The source goes next to the build (GPL-3.0 section 6), as <zip name>-
-    # source.zip: kit 1 was repacked by hand to say so; this says it itself.
+    # source.zip: the first Windows test zip was repacked by hand to say so; this says it itself.
     # public: (commit, version) for the release download, whose source is the
     # public repository at that commit plus the release's third-party source
     # archives (as NOTICE says for every download).
@@ -485,6 +503,20 @@ def main():
     name_line = "SpeedBreaker v%s %s (%s)" % (version, release, build_id)
     kind = "-".join(w for w in label.lower().split() if w not in ("build", "windows")) or "build"
     stem = "%s-%s-windows-x64-%s-%s-%s" % (GAME["file"], version, kind, day, build_id)
+    # The release tag it is published as (NFSMW_BUILD_TAG, -DSB_RELEASE_TAG:
+    # the update check's identity for it): v<version>-windows-beta.<n> while
+    # Windows is in beta (v<version> once it isn't). A build tagged otherwise
+    # is refused; --public needs one (SB_UNTAGGED=1: a zip to try, never a
+    # release).
+    tag = info.get("TAG", "")
+    if tag and not re.fullmatch(r"v%s(-windows-beta\.[1-9][0-9]*)?" % re.escape(version), tag):
+        sys.exit("make_zip.py: the build is tagged %s, not v%s-windows-beta.<n> (its version on Windows): "
+                 "reconfigure with -DSB_RELEASE_TAG=v%s-windows-beta.<n>" % (tag, version, version))
+    if args.public and not tag and os.environ.get("SB_UNTAGGED") != "1":
+        sys.exit("make_zip.py: --public makes a release download, and the build has no release tag: reconfigure with "
+                 "-DSB_RELEASE_TAG=v%s-windows-beta.<n> and build again (SB_UNTAGGED=1: a zip to try, never a release)" % version)
+    if tag:
+        print("release tag: " + tag)
     if args.public:
         if dirty:
             sys.exit("make_zip.py: --public needs a clean build (%s)" % build_id)
@@ -522,7 +554,12 @@ def main():
     members = [(exe_name + ".exe", exe)] + ([] if args.public else [(exe_name + ".pdb", pdb)])
     docs = PUBLIC_DOCS if args.public else DOCS + tuple(d for d in OPTIONAL_DOCS if os.path.exists(os.path.join(args.docs, d)))
     for doc in docs:
-        text = read(os.path.join(args.docs, doc))
+        path = os.path.join(args.docs, doc)
+        if doc == "README.txt" and os.path.exists(os.path.join(args.docs, GAME["document"])):
+            path = os.path.join(args.docs, GAME["document"])
+        text = read(path)
+        if doc == "README.txt" and readme_wrong(text, GAME, version):
+            fail(readme_wrong(text, GAME, version))
         members.append((args.checklist_name if doc == "CHECKLIST.md" else doc, text))
     license_files, readme = licenses(args.deps_src)
     members.append(("licenses/README.txt", crlf(licenses_readme(name_line, readme, stem + "-source.zip",

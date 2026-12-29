@@ -91,7 +91,7 @@ namespace video
             return { 9, "an integrated GPU", "1.5x1.5",
                 "an M1 Pro in Carbon's free roam at 2560x1440 is GPU-bound at 2x2, 16-18 ms a frame and windows under 60 fps, "
                 "and holds 60 fps at 1.5x1.5 with 12-14 ms" };
-        return { 4, "this GPU", "1x1", "where Most Wanted keeps 1x1 (iPhones and iPads), Carbon does too" };
+        return { 4, "this GPU", "1x1", "where Most Wanted keeps 1x1 (iPhones, iPads, Intel's integrated GPUs), Carbon does too" };
     }
 
     void AutoRenderScaleHalves(uint32_t regionW, uint32_t regionH, uint32_t quarters, uint32_t& halvesX, uint32_t& halvesY)

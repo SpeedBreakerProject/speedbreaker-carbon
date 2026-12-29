@@ -68,8 +68,9 @@ every file. Then you race through Palmont, with things the Xbox 360 couldn't do:
 
 ## Highlights
 
-- **Sharper than the console.** The 3D scene renders above the Xbox 360's 720p. *Auto* picks a
-  scale from your screen and your graphics chip.
+- **Sharper than the console.** The 3D scene renders above the Xbox 360's 720p, up to 3840x2160,
+  or at 0.75x for slow graphics chips. *Auto* picks a scale from your screen and your graphics
+  chip. Menus, HUD and movies are enlarged with a sharper filter (new).
 - **Any screen shape.** On 21:9 screens the view gets wider instead of stretched. The 16:10
   screens of the Steam Deck and many Macs, and other taller screens, show more above and below
   and fill the screen at their own resolution: a Steam Deck renders 1280x800, pixel for pixel.
@@ -87,11 +88,14 @@ every file. Then you race through Palmont, with things the Xbox 360 couldn't do:
   rest of the scene, instead of the console's 320x240.
 - **Two-player split screen** (Quick Race > Quick Race Options > Game Mode: Split Screen),
   with two controllers.
+- **Cops in Quick Race (new).** A Cops row in Quick Race Options (Off by default) puts the police
+  in city races such as Circuit, Sprint and Speedtrap, in single player.
 - **A guided installer.** It finds your disc image, checks that it is the right game and edition,
   and verifies all 78 files as it copies them. An interrupted install never leaves a broken game.
 - **Your controller, or the keyboard.** Controllers work as an Xbox 360 pad, with hot-plugging
-  and rumble. Every keyboard control can be reassigned in the settings.
-- **Controller remapping (new).** Settings > Controls > Controller has a row for each driving
+  and rumble; with more than one connected, the one you last pressed is player 1. Every keyboard
+  control can be reassigned in the settings.
+- **Controller remapping.** Settings > Controls > Controller has a row for each driving
   action: press A on it, then the button you want. A change applies at once, even in a race.
 - **A settings menu that pauses the game.** Open it with F1 or Back + Start. Every change applies
   at once, and *Quit Game* leaves the game from a controller too.
@@ -99,7 +103,7 @@ every file. Then you race through Palmont, with things the Xbox 360 couldn't do:
   uploaded, and you decide what to send.
 - **Check for Updates.** One press in the settings asks GitHub whether a newer release is out,
   shows what changed and opens the download page (or shows it as a QR code for your phone).
-  Nothing is checked online unless you press Check for Updates.
+  Nothing is checked online unless you press it, or turn on Check for Updates at Startup (new).
 
 <table>
   <tr>
@@ -128,8 +132,8 @@ Duel and finish images are blurred. The game content in them belongs to its owne
 | **Steam Frame** (SteamOS, arm64) | [Download][dl-steamos-arm64]<br>`SpeedBreaker-Carbon-steamos-arm64.tar.xz` | Steam Frame. It plays as a big flat screen in the headset; it is not a VR mode. |
 | **Linux** (x86-64) | [Download][dl-steamos-x86_64] the x86-64 SteamOS build, `SpeedBreaker-Carbon-steamos-x86_64.tar.xz`, or [build from source](#building-from-source) | Tested here on SteamOS. Other distributions: reports welcome. |
 | **Mac** (Apple silicon) | [Download][dl-macos]<br>`SpeedBreaker-Carbon-macos.dmg` | MacBook Pro (M1 Pro) on macOS 27. There is no Intel Mac build. |
-| **Windows** (beta) | [Download][all-releases] `SpeedBreaker-Carbon-0.1.4-windows-x64-beta.zip` from its own pre-release on the Releases page; see [Windows (beta)](#windows-beta) | A ThinkPad laptop with Intel integrated graphics (UHD Graphics, 60 Hz). SpeedBreaker for Most Wanted's Windows testers report NVIDIA and AMD graphics running fine; Intel Arc graphics and 120/144 Hz monitors haven't been tested yet: [reports welcome](#reporting-a-bug). |
-| **iPhone** and **iPad** (experimental) | [Sideload the IPA](#iphone-and-ipad), `SpeedBreaker-Carbon-0.1.4-ios.ipa` on the [release page][releases], or [build it yourself](#iphone-and-ipad) with Xcode | iPhone 18 Pro Max (iOS 27) with a Backbone Pro. Not on the App Store. That was an Xcode-signed build: the IPA itself hasn't been installed on a device yet. |
+| **Windows** (beta) | [Download][dl-windows]<br>`SpeedBreaker-Carbon-0.1.5-windows-x64-beta.zip`; see [Windows (beta)](#windows-beta) | A ThinkPad laptop with Intel integrated graphics (UHD Graphics, 60 Hz). SpeedBreaker for Most Wanted's Windows testers report NVIDIA and AMD graphics running fine; Intel Arc graphics and 120/144 Hz monitors haven't been tested yet: [reports welcome](#reporting-a-bug). |
+| **iPhone** and **iPad** (experimental) | [Sideload the IPA](#iphone-and-ipad), `SpeedBreaker-Carbon-0.1.5-ios.ipa` on the [release page][releases], or [build it yourself](#iphone-and-ipad) with Xcode | iPhone 18 Pro Max (iOS 27) with a Backbone Pro. Not on the App Store. That was an Xcode-signed build: the IPA itself hasn't been installed on a device yet. |
 
 Each link downloads the newest release. Every file and its `.sha256` checksum file are on the
 [latest release page][releases]. To check a download, put its `.sha256` file next to it and run
@@ -331,8 +335,8 @@ The Windows version is a **beta**: so far it has been tested on one ThinkPad lap
 integrated graphics (UHD Graphics) and a 60 Hz screen. It runs on the same engine as
 SpeedBreaker for Most Wanted, whose Windows testers report NVIDIA and AMD graphics running fine;
 Intel Arc graphics haven't been tested yet. Download
-`SpeedBreaker-Carbon-0.1.4-windows-x64-beta.zip` from its own pre-release on the
-[Releases page][all-releases], right-click it, choose **Extract All**, and double-click
+[`SpeedBreaker-Carbon-0.1.5-windows-x64-beta.zip`][dl-windows], right-click it, choose
+**Extract All**, and double-click
 `SpeedBreaker-Carbon.exe` in the extracted folder (not inside the zip). SpeedBreaker: Carbon
 isn't signed, so Windows may say **"Windows protected your PC"**: click **More info**, then
 **Run anyway**. (Smart App Control, where it's on, offers no Run anyway.) The installer then
@@ -340,8 +344,9 @@ works as on the other platforms: it looks for your `.iso` in your user folder, D
 Desktop, Documents and Games and on your other drives, or takes one (or an extracted disc
 folder) you browse for, and puts the game in `%LOCALAPPDATA%\SpeedBreaker Carbon`, where your
 saves, settings and logs go too (or on another drive, or in any folder with *Choose a
-folder...*, but not in OneDrive). `README.txt` in the zip has the details, portable mode
-included. **Check for Updates** isn't available on Windows yet: watch the Releases page.
+folder...*, but not in OneDrive). `README.txt` in the zip has the details. To keep everything in
+the extracted folder instead, see [Portable mode](#portable-mode). **Check for Updates** works on
+Windows too (new): it tells you about the next beta as well.
 
 Please [report](#reporting-a-bug) how it runs, especially on NVIDIA, AMD and Intel Arc graphics
 and on 120 or 144 Hz monitors, with "Windows beta" in the issue's title. Windows builds made by
@@ -353,7 +358,7 @@ SpeedBreaker: Carbon on iPhone and iPad is **experimental**, and it isn't on the
 its own app, **SpeedBreaker Carbon**, and installs beside SpeedBreaker for Most Wanted. There are
 two ways to get it onto your iPhone or iPad:
 
-- **Sideload the IPA (experimental).** The release has an IPA, `SpeedBreaker-Carbon-0.1.4-ios.ipa`,
+- **Sideload the IPA (experimental).** The release has an IPA, `SpeedBreaker-Carbon-0.1.5-ios.ipa`,
   on the [release page][releases]. A sideloading tool such as AltStore signs it with your own Apple
   Account and installs it. The game asks iOS for more memory than most apps, and a free Apple
   Account can't give all of it, so with a free account it may not start, or iOS may close it in
@@ -386,13 +391,21 @@ reaches iOS's "serious" heat level, which took about eight minutes on battery; F
 
 ## Portable mode
 
-On SteamOS and Linux, everything can live in the `SpeedBreaker-Carbon` folder (saves, settings,
-logs, shader caches and the installed game), so the whole folder can be moved or copied to another
-Steam Deck, Steam Machine or Linux PC. Make an empty file named `portable.txt` next to
-`speedbreaker.sh`. That starts fresh; to bring your current settings, saves and game along, run
+SpeedBreaker: Carbon can keep everything in its own folder (saves, settings, logs, shader caches
+and the installed game), so the whole folder can be moved or copied to another drive or computer.
+
+**Windows:** make an empty file named `portable.txt` next to `SpeedBreaker-Carbon.exe` before you
+start it. The folder then holds `data\` (with the game in `data\game`) and `cache\`, instead of
+`%LOCALAPPDATA%\SpeedBreaker Carbon`. It starts fresh there: install the game again from your disc
+image.
+
+**SteamOS and Linux:** make an empty file named `portable.txt` next to `speedbreaker.sh`. That
+starts fresh; to bring your current settings, saves and game along, run
 `~/Games/SpeedBreaker-Carbon/speedbreaker.sh --portable on` in Konsole instead, and
 `--portable off` to go back. Both copy and never delete. In portable mode the folder holds
 `data/` (with the game in `data/game`) and `cache/`. The folder's README says more.
+
+Portable mode isn't available on Mac, iPhone or iPad.
 
 ## Controls
 
@@ -477,31 +490,45 @@ is on.
 
 | Option | Choices | Default |
 |---|---|---|
+| Internal Resolution | Auto / 0.75x / 1x / 1.5x / 2x / 3x | Each entry shows the size it renders on your screen, and Auto the one it picked. Auto: from the screen and the graphics chip. At 1440p that is 1.5x on an integrated chip such as a Mac's and 2x on a dedicated one; a Steam Deck draws its own 1280x800. On iPhone and iPad, and on Windows and Linux with Intel's built-in graphics, Auto always picks 1x. 0.75x (new; 960x540 on a 16:9 screen) is softer and less work for a slow graphics chip; Auto never picks it. |
 | Anti-Aliasing | On / Off | On |
 | Upscaling | Bicubic / Bilinear / FSR 1 | Bicubic. FSR 1 (AMD FidelityFX Super Resolution 1) keeps curves, wires and diagonals smooth when the picture is enlarged a lot; it costs a little more GPU time. Not on iPhone and iPad. |
 | Sharpening | 0.00 to 1.00 | 0.30 (0 turns it off). |
-| Anisotropic Filtering | Auto / Off / 2x / 4x / 8x / 16x / Original | Auto: 16x on dedicated graphics cards, 4x elsewhere. Original uses each texture's own setting, as on the 360. |
+| Anisotropic Filtering | Auto / Off / 2x / 4x / 8x / 16x / Original | Auto: 16x on dedicated graphics cards and M-series iPads, and on a Mac at 1x Internal Resolution; 4x elsewhere. Original uses each texture's own setting, as on the 360. |
 | Mipmaps | On / Off | On, so distant textures don't shimmer |
-| Internal Resolution | Auto and fixed scales of the console's 720p | Auto: from the screen and the GPU. At 1440p that is 1.5x on an integrated GPU such as a Mac's and 2x on a dedicated one; a Steam Deck draws its own 1280x800. On iPhone and iPad, Auto always picks 1x. |
+| Sharper UI (new) | On / Off | On. Above 1x Internal Resolution, the menus' and the HUD's text, icons and panels are enlarged with a sharper filter instead of a blur. The art, layout and colors are the game's own; at 1x on a 16:9 screen it changes nothing. |
+| Movie Upscaling (new) | Original / Sharper | Sharper: the game's 720p movies are enlarged with a sharper, edge-aware filter. Original keeps the movies as before. |
+| Motion Blur (new) | Original / Off | Original. Off removes the game's screen-wide blur at speed and keeps the rest of the picture. |
 
-**Audio:** Master Volume (100%), Mute (Off), and Mute in Background (Off), which silences the
-game while its window isn't in front.
+**Audio:** Master Volume (100%), Mute (Off), Mute in Background (Off), which silences the game
+while its window isn't in front, and 7.1 Speakers (Off; new). The game's sound is 5.1, so on a 7.1
+speaker system one pair of surround speakers stays silent; with 7.1 Speakers on, the two surround
+channels play on both the side and the rear pair, each a little quieter so the total stays the
+same. It changes nothing on outputs that aren't 7.1.
 
 **Input:** Stick Deadzone (8%; raise it if the car steers by itself), Trigger Deadzone (2%), and
 Vibration (On).
 
 **Controls:** the keyboard keys for each Xbox 360 control, two per control, as in the table under
 [Controls](#controls). The keys are saved by name in `settings.toml`'s `[keys]` table. Under them,
-**Controller** (new): the controller's button for each of the 15 driving actions (Accelerate,
+**Controller**: the controller's button for each of the 15 driving actions (Accelerate,
 Brake/Reverse, Handbrake, Nitrous, Speedbreaker, Shift Up, Shift Down, Change View, Look Back,
 Activate Crew Member, Reset Car, Enter Shop / Engage Event, World Map, SMS, and Unused (D-pad
 Down)), the game's Configuration 1 by default, and *Reset to Default*; saved in `settings.toml`'s
 `[controller]` table (see [Controls](#controls)).
 
+**Fixes** (new): Hide Xbox Live Entries (Off). On takes the menu entries out that need Xbox Live,
+which isn't available here: Quick Match and Custom Match; in Quick Race, the online race types
+Pursuit Tag and Pursuit Knockout and the Xbox Live game mode; the leaderboard and Xbox Live player
+stats in Statistics; the marketplace in the car shop; Xbox Live in Options; and the buttons for it
+in My Cars, Challenge Series, Reward Cards and Photo Mode.
+
 **Advanced:** Asynchronous Shaders (On: an object is skipped for a frame or two while its shader
 compiles, instead of the game stuttering), Performance Overlay (Off: fps, frame times, and CPU
-and GPU time per frame), **Save Bug Report**, and **Check for Updates** (the only thing that goes
-online, and only when you press it). The page also shows which build you're running.
+and GPU time per frame), **Save Bug Report**, Check for Updates at Startup (Off; new: once at each
+launch the game asks GitHub whether a newer release is out), and **Check for Updates** (the same
+question, when you press it). Nothing else goes online. The page also shows which build you're
+running.
 
 </details>
 
@@ -509,8 +536,8 @@ online, and only when you press it). The page also shows which build you're runn
 
 - **Run your display at 60 Hz.** On a Steam Deck OLED, set the refresh rate to 60 Hz and leave
   Steam's Framerate Limit off.
-- **Start with Auto.** If busy scenes drop below 60, set Internal Resolution one step lower, or
-  let Frame Rate *Auto* fall back to a steady 30.
+- **Start with Auto.** If busy scenes drop below 60, set Internal Resolution one step lower (0.75x
+  on a slow graphics chip), or let Frame Rate *Auto* fall back to a steady 30.
 - **On iPhone and iPad,** keep Internal Resolution at Auto (1x) and Frame Rate at Auto, which
   drops to 30 when the device gets warm.
 - **Docked Deck or Steam Machine:** set the shortcut's Game Resolution to Native.
@@ -587,8 +614,8 @@ the bottom row; it asks first.
 | Shader caches (safe to delete) | `~/.cache/speedbreaker-carbon/` | `~/Library/Caches/SpeedBreaker Carbon/` |
 
 Deleting that folder deletes your saves. A game you installed in a folder of your own stays there
-until you delete that folder. In [portable mode](#portable-mode) (SteamOS and Linux) all of it is
-in the `SpeedBreaker-Carbon` folder instead.
+until you delete that folder. In [portable mode](#portable-mode) (Windows, SteamOS and Linux) all
+of it is in SpeedBreaker: Carbon's own folder instead.
 
 ### Reporting a bug
 
@@ -596,7 +623,7 @@ in the `SpeedBreaker-Carbon` folder instead.
 2. A notice says where the zip file went: your **Desktop** (on SteamOS, pick it up in Desktop
    Mode, or in the Desktop app on a Steam Frame), or the data folder above when there is no
    Desktop. Its name says which version you were running, for example
-   `speedbreaker-carbon-bug-report-v0.1.4-<date>_<time>.zip`.
+   `speedbreaker-carbon-bug-report-v0.1.5-<date>_<time>.zip`.
 3. Open an [issue][issues], attach the zip, and say what you were doing, what you expected, what
    happened, and roughly how long into the session it happened.
 
@@ -868,5 +895,6 @@ General Public License.
 [dl-steamos-x86_64]: https://github.com/SpeedBreakerProject/speedbreaker-carbon/releases/latest/download/SpeedBreaker-Carbon-steamos-x86_64.tar.xz
 [dl-steamos-arm64]: https://github.com/SpeedBreakerProject/speedbreaker-carbon/releases/latest/download/SpeedBreaker-Carbon-steamos-arm64.tar.xz
 [dl-macos]: https://github.com/SpeedBreakerProject/speedbreaker-carbon/releases/latest/download/SpeedBreaker-Carbon-macos.dmg
+[dl-windows]: https://github.com/SpeedBreakerProject/speedbreaker-carbon/releases/download/v0.1.5-windows-beta.6/SpeedBreaker-Carbon-0.1.5-windows-x64-beta.zip
 [all-releases]: https://github.com/SpeedBreakerProject/speedbreaker-carbon/releases
 [issues]: https://github.com/SpeedBreakerProject/speedbreaker-carbon/issues

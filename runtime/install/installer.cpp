@@ -17,6 +17,8 @@
 #include <format>
 #include <fstream>
 #include <set>
+#include <string>
+#include <vector>
 
 #include <fcntl.h>
 #ifdef _WIN32
@@ -37,15 +39,34 @@ namespace install
         namespace fs = std::filesystem;
 
         constexpr const char* kGameName = SB_GAME_NAME;
-        // The releases the compiled-in manifests were generated from: Most
-        // Wanted's (config/nfsmw.toml, config/nfsmw-pal-es.toml), or NFS:
-        // Carbon's one (game/game_info.h, config/carbon/carbon.toml).
+
+        // The releases the compiled-in manifests were generated from
+        // (config/nfsmw.toml, config/pal-es/, config/pal-de/): "the USA and
+        // the European (PAL, Spanish) Xbox 360 releases". NFS: Carbon has one
+        // (game/game_info.h, config/carbon/carbon.toml).
 #ifdef SB_GAME_CARBON
-        constexpr const char* kReleases = SB_GAME_RELEASE;
         constexpr const char* kReleasesAre = "is";
+        std::string Releases()
+        {
+            return SB_GAME_RELEASE;
+        }
 #else
-        constexpr const char* kReleases = "the USA and the European (PAL, Spanish) Xbox 360 releases";
         constexpr const char* kReleasesAre = "are";
+        std::string Releases()
+        {
+            std::vector<std::string> names;
+            for (const Manifest* m : GameManifests())
+            {
+                std::string name(m->regionName);
+                if (name.starts_with("Europe "))
+                    name = "European " + name.substr(7);
+                names.push_back("the " + name);
+            }
+            std::string text;
+            for (size_t i = 0; i < names.size(); i++)
+                text += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
+            return text + " Xbox 360 releases";
+        }
 #endif
         constexpr size_t kChunk = 4 << 20;
         // Room beyond the files themselves: directory blocks, the marker, and
@@ -388,9 +409,18 @@ namespace install
             info.available = *space + reclaimable;
             if (info.available >= info.required)
                 return {};
+#ifdef __ANDROID__
+            // The app's own storage is the only place the game can go: no
+            // folder worth naming (nor as the result's file), no other drive
+            // to choose.
+            return Fail(Error::NotEnoughSpace, std::format("Not enough free space on this device: the game needs {}, and there's "
+                "{} free. Free up {} in Android's Settings > Storage, then choose Back and pick the image again.",
+                FormatSize(info.required), FormatSize(info.available), FormatSize(info.required - info.available)));
+#else
             return Fail(Error::NotEnoughSpace, std::format("Not enough disk space: the game needs {}, and {} has {} free. "
                 "Free up {} or choose another drive.", FormatSize(info.required), folder.string(),
                 FormatSize(info.available), FormatSize(info.required - info.available)), folder.string());
+#endif
         }
 
         // One install at a time per parent folder: an exclusive flock on the
@@ -635,10 +665,10 @@ namespace install
         {
             // Original Xbox discs boot default.xbe.
             if (source.Find("default.xbe"))
-                return Fail(Error::WrongGame, std::format("{} holds an original Xbox game, not {} for Xbox 360.",
-                    What(source), kGameName), "default.xbe");
-            return Fail(Error::NotADiscImage, std::format("{} has no default.xex: it is not an Xbox 360 game.",
-                What(source)), "default.xex");
+                return Fail(Error::WrongGame, std::format("{} holds an original Xbox game, not {} for Xbox 360. {}",
+                    What(source), kGameName, NeededDisc()), "default.xbe");
+            return Fail(Error::NotADiscImage, std::format("{} has no default.xex: it is not an Xbox 360 game. {}",
+                What(source), NeededDisc()), "default.xex");
         }
         if (!r.Ok())
             return r;
@@ -661,10 +691,22 @@ namespace install
         if (id.titleId != manifest.titleId)
         {
             r = Fail(Error::WrongGame, id.titleId
-                ? std::format("{} is not {}: it holds another game (title ID {:08X}; {} is {:08X}).", What(source),
-                    kGameName, id.titleId, kGameName, manifest.titleId)
-                : std::format("{} is not {}: its default.xex is not an Xbox 360 game executable.", What(source), kGameName),
+                ? std::format("{} is not {}: it holds another game (title ID {:08X}; {} is {:08X}). {}", What(source),
+                    kGameName, id.titleId, kGameName, manifest.titleId, NeededDisc())
+                : std::format("{} is not {}: its default.xex is not an Xbox 360 game executable. {}", What(source), kGameName,
+                    NeededDisc()),
                 id.file->path);
+            r.foundHash = found;
+            return r;
+        }
+        // A release SpeedBreaker supports, but not this build (its code isn't
+        // linked): say so before copying anything, in the player's words.
+        if (const ReleaseWithoutCodeInfo other = ReleaseWithoutCode(found); IsGameManifest(manifest) && !other.regionName.empty())
+        {
+            r = Fail(Error::UnsupportedVersion, std::format("{} is the {} disc of {}. This copy of SpeedBreaker can't play it, "
+                "because it doesn't include the code for that disc. The downloads don't include it yet. You can build "
+                "SpeedBreaker from source with it (README, \"Building from source\"). This copy plays {}.",
+                What(source), other.discName, kGameName, Releases()), id.file->path);
             r.foundHash = found;
             return r;
         }
@@ -684,7 +726,7 @@ namespace install
                 if (id.file->size == m->Xex().size)
                     damaged = ", unless this one is a damaged dump";
             }
-            supported = std::format("Only {} {} supported (default.xex {}){}", kReleases, kReleasesAre, supported, damaged);
+            supported = std::format("Only {} {} supported (default.xex {}){}", Releases(), kReleasesAre, supported, damaged);
         }
         else
             supported = std::format("Only default.xex {} is supported{}", std::string(xex.sha256),

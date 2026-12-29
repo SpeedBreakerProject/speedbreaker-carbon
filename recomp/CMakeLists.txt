@@ -59,12 +59,15 @@ endif()
 # namespace pal_es; the runtime picks one at startup (runtime/region/region.h).
 # SB_PAL_ES: AUTO (when ppc-pal-es/ is there), ON (required) or OFF.
 set(SB_PAL_ES AUTO CACHE STRING "Link the PAL (Spanish) release's recompiled code: AUTO, ON or OFF")
-# Most Wanted's PAL release only: a Carbon build (SB_GAME=carbon) never links
-# it, whatever SB_PAL_ES says (its PAL Collector's Edition is not supported).
+# Most Wanted's PAL releases only: a Carbon build (SB_GAME=carbon) never links
+# this one, the German or the UK one below, whatever SB_PAL_* say (its PAL
+# Collector's Edition is not supported).
 if(SB_GAME STREQUAL "carbon")
-    if(SB_PAL_ES STREQUAL "ON")
-        message(FATAL_ERROR "SB_PAL_ES=ON: the PAL (Spanish) release is Most Wanted's; a Carbon build has none")
-    endif()
+    foreach(_sb_pal SB_PAL_ES SB_PAL_DE SB_PAL_UK)
+        if("${${_sb_pal}}" STREQUAL "ON")
+            message(FATAL_ERROR "${_sb_pal}=ON: the PAL releases are Most Wanted's; a Carbon build has none")
+        endif()
+    endforeach()
     set(PPC_PAL_ES_SOURCES "")
 else()
     file(GLOB PPC_PAL_ES_SOURCES ${ROOT}/ppc-pal-es/*.cpp)
@@ -90,4 +93,85 @@ if(PPC_PAL_ES_SOURCES AND NOT SB_PAL_ES STREQUAL "OFF")
 else()
     set(SB_HAVE_PAL_ES OFF CACHE INTERNAL "ppc-pal-es is linked")
     message(STATUS "PAL (Spanish) release: not linked (no ppc-pal-es/, or SB_PAL_ES=OFF)")
+endif()
+
+# The European (PAL, German) release's code, the same way (../ppc-pal-de:
+# XenonRecomp with config/pal-de/nfsmw.toml on that disc's default.xex, then
+# scripts/region_ppc.py ppc-pal-de pal_de). Its address table and names
+# (runtime/region/pal_de_addresses.inc, pal_de_names.h; docs/REGION_PAL_DE.md)
+# must be there too.
+# SB_PAL_DE: AUTO (when ppc-pal-de/ is there), ON (required) or OFF.
+set(SB_PAL_DE AUTO CACHE STRING "Link the PAL (German) release's recompiled code: AUTO, ON or OFF")
+if(SB_GAME STREQUAL "carbon")
+    set(PPC_PAL_DE_SOURCES "")
+else()
+    file(GLOB PPC_PAL_DE_SOURCES ${ROOT}/ppc-pal-de/*.cpp)
+endif()
+if(SB_PAL_DE STREQUAL "ON" AND NOT PPC_PAL_DE_SOURCES)
+    message(FATAL_ERROR "SB_PAL_DE=ON, but ppc-pal-de/ has no generated sources")
+endif()
+if(PPC_PAL_DE_SOURCES AND NOT SB_PAL_DE STREQUAL "OFF")
+    file(READ ${ROOT}/ppc-pal-de/ppc_recomp_shared.h _sb_pal_de_head LIMIT 64)
+    if(NOT _sb_pal_de_head MATCHES "^// Namespaced by scripts/region_ppc.py: pal_de")
+        message(FATAL_ERROR "ppc-pal-de/ isn't namespaced: run python3 scripts/region_ppc.py ppc-pal-de pal_de")
+    endif()
+    foreach(_sb_generated pal_de_addresses.inc pal_de_names.h)
+        if(NOT EXISTS ${ROOT}/runtime/region/${_sb_generated})
+            message(FATAL_ERROR "ppc-pal-de/ is there, but runtime/region/${_sb_generated} isn't: run "
+                "python3 -I survey/region_map.py table --region pal-de <usa dir> <de dir> <funcmap.tsv> (docs/REGION_PAL_DE.md)")
+        endif()
+    endforeach()
+    add_library(NfsmwRecompPalDeLib STATIC ${PPC_PAL_DE_SOURCES})
+    target_compile_features(NfsmwRecompPalDeLib PUBLIC cxx_std_20)
+    target_include_directories(NfsmwRecompPalDeLib PRIVATE
+        ${ROOT}/ppc-pal-de
+        ${ROOT}/tools/XenonRecomp/XenonUtils
+        ${ROOT}/tools/XenonRecomp/thirdparty/simde)
+    get_target_property(_sb_ppc_options NfsmwRecompLib COMPILE_OPTIONS)
+    target_compile_options(NfsmwRecompPalDeLib PRIVATE ${_sb_ppc_options})
+    set(SB_HAVE_PAL_DE ON CACHE INTERNAL "ppc-pal-de is linked")
+    message(STATUS "PAL (German) release: linked (ppc-pal-de/)")
+else()
+    set(SB_HAVE_PAL_DE OFF CACHE INTERNAL "ppc-pal-de is linked")
+    message(STATUS "PAL (German) release: not linked (no ppc-pal-de/, or SB_PAL_DE=OFF)")
+endif()
+
+# The European (PAL, English: the UK disc) release's code, the same way
+# (../ppc-pal-uk: XenonRecomp with config/pal-uk/nfsmw.toml on that disc's
+# default.xex, then scripts/region_ppc.py ppc-pal-uk pal_uk; its tables come
+# from the Spanish ones, docs/REGION_PAL_UK.md).
+# SB_PAL_UK: AUTO (when ppc-pal-uk/ is there), ON (required) or OFF.
+set(SB_PAL_UK AUTO CACHE STRING "Link the PAL (English, UK) release's recompiled code: AUTO, ON or OFF")
+if(SB_GAME STREQUAL "carbon")
+    set(PPC_PAL_UK_SOURCES "")
+else()
+    file(GLOB PPC_PAL_UK_SOURCES ${ROOT}/ppc-pal-uk/*.cpp)
+endif()
+if(SB_PAL_UK STREQUAL "ON" AND NOT PPC_PAL_UK_SOURCES)
+    message(FATAL_ERROR "SB_PAL_UK=ON, but ppc-pal-uk/ has no generated sources")
+endif()
+if(PPC_PAL_UK_SOURCES AND NOT SB_PAL_UK STREQUAL "OFF")
+    file(READ ${ROOT}/ppc-pal-uk/ppc_recomp_shared.h _sb_pal_uk_head LIMIT 64)
+    if(NOT _sb_pal_uk_head MATCHES "^// Namespaced by scripts/region_ppc.py: pal_uk")
+        message(FATAL_ERROR "ppc-pal-uk/ isn't namespaced: run python3 scripts/region_ppc.py ppc-pal-uk pal_uk")
+    endif()
+    foreach(_sb_generated pal_uk_addresses.inc pal_uk_names.h)
+        if(NOT EXISTS ${ROOT}/runtime/region/${_sb_generated})
+            message(FATAL_ERROR "ppc-pal-uk/ is there, but runtime/region/${_sb_generated} isn't: run "
+                "python3 -I survey/sibling_map.py write <uk dir> --region pal-uk (docs/REGION_PAL_UK.md)")
+        endif()
+    endforeach()
+    add_library(NfsmwRecompPalUkLib STATIC ${PPC_PAL_UK_SOURCES})
+    target_compile_features(NfsmwRecompPalUkLib PUBLIC cxx_std_20)
+    target_include_directories(NfsmwRecompPalUkLib PRIVATE
+        ${ROOT}/ppc-pal-uk
+        ${ROOT}/tools/XenonRecomp/XenonUtils
+        ${ROOT}/tools/XenonRecomp/thirdparty/simde)
+    get_target_property(_sb_ppc_options NfsmwRecompLib COMPILE_OPTIONS)
+    target_compile_options(NfsmwRecompPalUkLib PRIVATE ${_sb_ppc_options})
+    set(SB_HAVE_PAL_UK ON CACHE INTERNAL "ppc-pal-uk is linked")
+    message(STATUS "PAL (English, UK) release: linked (ppc-pal-uk/)")
+else()
+    set(SB_HAVE_PAL_UK OFF CACHE INTERNAL "ppc-pal-uk is linked")
+    message(STATUS "PAL (English, UK) release: not linked (no ppc-pal-uk/, or SB_PAL_UK=OFF)")
 endif()

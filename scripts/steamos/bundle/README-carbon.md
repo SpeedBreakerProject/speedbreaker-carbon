@@ -25,6 +25,14 @@ You get a folder in `~/Games` named like the download's top folder
 next to SpeedBreaker's own: neither replaces the other. No `:`, `;` or `$` in
 the names of the folders it's in.
 
+To update later, unpack the newer download over the same folder (the same
+command, or Extract archive here, letting it overwrite). Your Steam shortcut
+keeps working, and your saves, settings and the installed game are kept
+(they're elsewhere, below, or in this folder's `data/` in portable mode,
+which an update leaves alone). The first start deletes the libraries in `lib/`
+that the newer release doesn't have (`SHA256SUMS` lists what it has), and
+nothing else.
+
 ## 2. Add it to Steam
 
 In Desktop Mode: Steam > Games > Add a Non-Steam Game to My Library > Browse.

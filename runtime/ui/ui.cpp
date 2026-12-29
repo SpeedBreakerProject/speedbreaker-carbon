@@ -10,6 +10,7 @@
 #include <gpu/renderer.h>
 #include <kernel/xam.h>
 #include <report/report.h>
+#include <update/updater.h>  // Tick: the startup check
 #include <user/settings.h>
 #include <video/swapchain_policy.h>
 
@@ -19,6 +20,9 @@
 // FeedWheelNav: the input events the backend has queued this frame; on iOS also DragToScroll (the window under a
 // touch, its scroll and the active item).
 #include <imgui_internal.h>
+#ifdef __ANDROID__
+#include <gpu/tiler2.h>
+#endif
 #if defined(__APPLE__) && TARGET_OS_IOS
 #include <platform/ios_ui.h>
 #endif
@@ -52,6 +56,7 @@ namespace ui
         bool s_frameBuilt = false;
         bool s_settingsOpen = false;
         std::function<void()> s_modal;
+        std::function<void()> s_modalGivesWay;  // clears s_modal for the settings; null: they stay shut under it
         std::atomic<bool> s_capturing{ false };
         int s_shots = 0;  // NFSMW_UI_KEYS captures not yet taken (main thread)
 
@@ -104,7 +109,17 @@ namespace ui
             constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                 ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove;
-            if (ImGui::Begin("##toast", nullptr, flags))
+            const bool shown = ImGui::Begin("##toast", nullptr, flags);
+            // In front of every panel, every frame. A panel takes the focus,
+            // and with it the front, whenever it lacks it, so a toast window
+            // made earlier in the session (the startup's no-controller or
+            // crash notice) was drawn under the settings menu. Where the work
+            // area is shorter than the screen (Android's and iPhone's safe
+            // area, a Mac window's title strip) the panel reaches the toast's
+            // line: the toast then covers that strip of it while it shows
+            // (NoInputs: taps and clicks still reach the panel).
+            ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+            if (shown)
             {
                 // (A window-local x: the text wraps where the window's
                 // right padding starts at its widest.)
@@ -120,6 +135,21 @@ namespace ui
         uint32_t s_framebufferW = 0, s_framebufferH = 0;  // SetFramebufferSize
         bool s_displayFromSwapchain = false;  // the layout follows the swapchain, not the window (FitUiDisplay)
         ImGuiStyle s_baseStyle;
+
+        // Whether the ways to open and close the settings may act: not under
+        // a page over the game, unless it gives way to them (the notice that
+        // says how to open them, while it is up).
+        bool SettingsMayToggle()
+        {
+            return !s_modal || s_modalGivesWay;
+        }
+
+        void FlipSettings()
+        {
+            if (auto clear = std::exchange(s_modalGivesWay, nullptr))
+                clear();
+            s_settingsOpen ? CloseSettings() : OpenSettings();
+        }
 
         // Back + Start on one controller toggles the settings menu; both must
         // be released before the chord can fire again.
@@ -142,12 +172,12 @@ namespace ui
                 chord.start = down;
             if (!chord.back && !chord.start)
                 chord.fired = false;
-            if (s_modal)
+            if (!SettingsMayToggle())
                 return false;
             if (chord.back && chord.start && !chord.fired)
             {
                 chord.fired = true;
-                s_settingsOpen ? CloseSettings() : OpenSettings();
+                FlipSettings();
                 return true;
             }
             // In the menu, Start or Back alone closes it (and counts as the
@@ -161,6 +191,23 @@ namespace ui
             return false;
         }
 
+        // The menus navigate with player 1's controller (hid/input.h: the
+        // one pressed last), not the backend's own pick (SDL's first, which
+        // on a docked Steam Deck is its built-in controls: GitHub #66). Set
+        // before each of the backend's frames, as hid's events and Update
+        // may have changed or closed it since.
+        void FollowPlayerOne()
+        {
+            static SDL_Gamepad* s_navPad = nullptr;
+            static bool s_set = false;
+            SDL_Gamepad* pad = hid::PlayerOneGamepad();
+            if (s_set && pad == s_navPad)
+                return;
+            s_set = true;
+            s_navPad = pad;
+            ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, pad ? &s_navPad : nullptr, pad ? 1 : 0);
+        }
+
         // A steering wheel's buttons as the menus' navigation. ImGui takes
         // gamepad keys only while its backend says a gamepad is there
         // (ImGuiBackendFlags_HasGamepad), and the SDL3 backend clears that
@@ -168,8 +215,8 @@ namespace ui
         // with a wheel alone ImGui dropped every key it was fed (its NewFrame
         // zeroes the gamepad keys without the flag). So while a wheel is
         // plugged in the flag is set here, after the backend's frame, and
-        // each key is the wheel's OR the controller's (the backend's first
-        // gamepad, read from SDL as it reads it), every frame.
+        // each key is the wheel's OR the controller's (player 1's, the
+        // backend's, read from SDL as it reads it), every frame.
         //
         // The backend has already queued the controller's change for this
         // frame, if there is one: that event is amended rather than followed
@@ -200,14 +247,7 @@ namespace ui
             ImGuiIO& io = ImGui::GetIO();
             io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
             const uint16_t held = hid::wheel::HeldButtons();
-            SDL_Gamepad* pad = nullptr;
-            int count = 0;
-            if (SDL_JoystickID* ids = SDL_GetGamepads(&count))
-            {
-                if (count > 0)
-                    pad = SDL_GetGamepadFromID(ids[0]);  // the one the backend opened (its AutoFirst), or none
-                SDL_free(ids);
-            }
+            SDL_Gamepad* pad = hid::PlayerOneGamepad();  // the backend's (FollowPlayerOne), or none
             ImVector<ImGuiInputEvent>& queue = ImGui::GetCurrentContext()->InputEventsQueue;
             for (const Key& k : keys)
             {
@@ -381,6 +421,35 @@ namespace ui
             return s_touches.multi && !ScreenClear(e.common.timestamp);
         }
 
+#ifdef __ANDROID__
+        // Android: the touch's mouse moves to where it presses, first. Back
+        // from another app's screen (Android's file picker), ImGui's backend
+        // has been told the mouse left the window and dropped its position,
+        // while SDL sends no motion for a tap where the last one was (a
+        // position it already has): that press landed nowhere, so after the
+        // picker was closed with Back, Browse for image... did nothing until
+        // a tap somewhere else. The motion SDL would send, made from the press.
+        SDL_Event TouchMotionAt(const SDL_Event& press)
+        {
+            SDL_Event at{};
+            at.motion.type = SDL_EVENT_MOUSE_MOTION;
+            at.motion.timestamp = press.button.timestamp;
+            at.motion.windowID = press.button.windowID;
+            at.motion.which = press.button.which;
+            at.motion.x = press.button.x;
+            at.motion.y = press.button.y;
+            return at;
+        }
+
+        // Android's Back as the Escape key, for the menus (ProcessEvent).
+        SDL_Event BackAsEscape(SDL_Event e)
+        {
+            e.key.key = SDLK_ESCAPE;
+            e.key.scancode = SDL_SCANCODE_ESCAPE;
+            return e;
+        }
+#endif
+
 #if defined(__APPLE__) && TARGET_OS_IOS
         // ImGui scrolls a list with a wheel or its scrollbar, and a
         // touchscreen has neither: there a one-finger drag in a list (the
@@ -452,6 +521,9 @@ namespace ui
         {
             if (result != VK_SUCCESS)
                 fprintf(stderr, "[ui] Vulkan error %d\n", int(result));
+            // (GitHub #101: six of these, while the game stood frozen.)
+            if (result == VK_ERROR_DEVICE_LOST)
+                gpu::renderer::ReportDeviceLost("Dear ImGui's Vulkan backend (the UI)");
         }
 
         void UpdateCapture()
@@ -709,6 +781,8 @@ namespace ui
         // three-finger swipe for undo), cancelling the touches.
         platform::ios::DisableSystemEditGestures(window);
         fprintf(stderr, "[ui] ready (Dear ImGui %s): View + Menu or a three-finger tap opens the settings\n", IMGUI_VERSION);
+#elif defined(__ANDROID__)
+        fprintf(stderr, "[ui] ready (Dear ImGui %s): a three-finger tap or Back + Start opens the settings\n", IMGUI_VERSION);
 #else
         fprintf(stderr, "[ui] ready (Dear ImGui %s): F1 or Back + Start opens the settings\n", IMGUI_VERSION);
 #endif
@@ -748,6 +822,7 @@ namespace ui
         s_ready = false;
         s_rendererReady = false;
         s_modal = nullptr;
+        s_modalGivesWay = nullptr;
         s_heldPress.clear();
         UpdateCapture();
     }
@@ -769,12 +844,30 @@ namespace ui
         {
         case SDL_EVENT_KEY_DOWN:
         {
+#ifdef __ANDROID__
+            // Android's Back (its button, or the swipe from the screen's
+            // side: SDL sends both as this key; a controller's own Back is a
+            // gamepad button). From the game it opens the settings, as the
+            // three-finger tap does (GitHub #150); in a menu it is Escape,
+            // one step back. Held, it repeats: those do nothing, or one
+            // long press would open the menu and close it again.
+            if (e.key.scancode == SDL_SCANCODE_AC_BACK)
+            {
+                if (e.key.repeat)
+                    return;
+                if (s_settingsOpen || s_modal)
+                    ProcessEvent(BackAsEscape(e));
+                else
+                    OpenSettings();
+                return;
+            }
+#endif
             // F1, and on macOS Cmd+, (F1 is the brightness key on Mac keyboards).
             bool toggle = e.key.key == SDLK_F1;
 #ifdef __APPLE__
             toggle |= e.key.key == SDLK_COMMA && (e.key.mod & SDL_KMOD_GUI);
 #endif
-            if (toggle && !e.key.repeat && !s_modal)
+            if (toggle && !e.key.repeat && SettingsMayToggle())
             {
                 ToggleSettings();
                 return;
@@ -784,6 +877,13 @@ namespace ui
             break;
         }
         case SDL_EVENT_KEY_UP:
+#ifdef __ANDROID__
+            if (e.key.scancode == SDL_SCANCODE_AC_BACK)
+            {
+                ProcessEvent(BackAsEscape(e));
+                return;
+            }
+#endif
             if (s_settingsOpen && SettingsMenuTakesKey(e.key))
                 return;  // the release of a key a Controls row took
             break;
@@ -829,15 +929,19 @@ namespace ui
         case SDL_EVENT_FINGER_MOTION:
         case SDL_EVENT_FINGER_UP:
         case SDL_EVENT_FINGER_CANCELED:
-            if (TrackFinger(e.tfinger) && !s_modal)
+            if (TrackFinger(e.tfinger) && SettingsMayToggle())
             {
                 fprintf(stderr, "[ui] three-finger tap\n");
-                s_settingsOpen ? CloseSettings() : OpenSettings();
+                FlipSettings();
             }
             return;  // (ImGui's backend takes touch as the mouse SDL makes of it)
         case SDL_EVENT_MOUSE_MOTION:
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
+#ifdef __ANDROID__
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.which == SDL_TOUCH_MOUSEID)
+                ProcessEvent(TouchMotionAt(e));  // (the same way as SDL's own motion: held or not)
+#endif
             // Held only where the tap can act: under a modal it toggles
             // nothing, and a touch there is the mouse at once (so on iOS a
             // drag in the installer's list scrolls after its own 10 points).
@@ -1078,6 +1182,8 @@ namespace ui
         // setting changed).
         if (!s_heldPress.empty() && s_pollAt > s_heldPress.front().common.timestamp + kTapLandNs)
             NotATap();
+        // The update check at startup: due yet? Its toast, once no panel is up.
+        update::Tick();
         bool perf = settings::GetBool(settings::Id::PerformanceOverlay);
         std::string toastText;
         {
@@ -1088,6 +1194,7 @@ namespace ui
         if (!s_modal && !s_settingsOpen && !perf && !toast)
             return false;
         ImGui_ImplVulkan_NewFrame();
+        FollowPlayerOne();
         ImGui_ImplSDL3_NewFrame();
         FeedWheelNav();  // after the backend's gamepads: a wheel's keys merged with the controller's
         // SDL gave the window's size and pixels; the UI is drawn into the
@@ -1159,6 +1266,43 @@ namespace ui
         return s_frameBuilt;
     }
 
+#ifdef __ANDROID__
+    // NFSMW_PRE_ROTATE: the swapchain's quarter turns (SetTurn).
+    uint32_t s_turn = 0;
+
+    void SetTurn(uint32_t rotation)
+    {
+        s_turn = rotation;
+    }
+
+    // The frame's draw data turned as the swapchain's images are: each
+    // vertex and clip rectangle (display units, from DisplayPos) where
+    // gpu::tiler2::RotatePoint puts it, the display size and framebuffer
+    // scale swapped (the backend's viewport is then the turned image's).
+    void TurnDrawData(ImDrawData* dd)
+    {
+        if (!dd || !s_turn)
+            return;
+        const float w = dd->DisplaySize.x, h = dd->DisplaySize.y;
+        const ImVec2 pos = dd->DisplayPos;
+        for (ImDrawList* list : dd->CmdLists)
+        {
+            for (ImDrawVert& v : list->VtxBuffer)
+                gpu::tiler2::RotatePoint(s_turn, w, h, v.pos.x - pos.x, v.pos.y - pos.y, v.pos.x, v.pos.y);
+            for (ImDrawCmd& c : list->CmdBuffer)
+            {
+                float x0, y0, x1, y1;
+                gpu::tiler2::RotatePoint(s_turn, w, h, c.ClipRect.x - pos.x, c.ClipRect.y - pos.y, x0, y0);
+                gpu::tiler2::RotatePoint(s_turn, w, h, c.ClipRect.z - pos.x, c.ClipRect.w - pos.y, x1, y1);
+                c.ClipRect = ImVec4(std::min(x0, x1), std::min(y0, y1), std::max(x0, x1), std::max(y0, y1));
+            }
+        }
+        dd->DisplayPos = ImVec2(0.0f, 0.0f);
+        dd->DisplaySize = ImVec2(h, w);
+        dd->FramebufferScale = ImVec2(dd->FramebufferScale.y, dd->FramebufferScale.x);
+    }
+#endif
+
     void Draw(VkCommandBuffer cmd)
     {
         if (!s_frameBuilt)
@@ -1166,10 +1310,13 @@ namespace ui
         s_frameBuilt = false;
         // Font uploads submit and wait on the shared queue.
         std::lock_guard lock(*s_target.queueMutex);
+#ifdef __ANDROID__
+        TurnDrawData(ImGui::GetDrawData());  // NFSMW_PRE_ROTATE
+#endif
         ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd);
     }
 
-    void SetModal(std::function<void()> draw)
+    void SetModal(std::function<void()> draw, std::function<void()> giveWay)
     {
         if (draw && !s_modal && s_ready)
         {
@@ -1177,6 +1324,7 @@ namespace ui
             ImGui::GetIO().ClearInputMouse();
         }
         s_modal = std::move(draw);
+        s_modalGivesWay = std::move(giveWay);
         if (s_modal && s_settingsOpen)
             CloseSettings();
         UpdateCapture();
@@ -1207,6 +1355,10 @@ namespace ui
         // As the 360's Guide does: the game pauses (a race doesn't carry on
         // under the menu).
         XamNotifySystemUi(true);
+        // The player found the settings: the hint for opening them
+        // (ui/menu_hint.h) isn't shown, now or later.
+        if (!settings::MenuHintRecorded() && settings::RecordMenuHint())
+            fprintf(stderr, "[ui] menu hint: the settings were opened: recorded in settings.toml (not shown)\n");
     }
 
     void CloseSettings()
@@ -1220,6 +1372,7 @@ namespace ui
             hid::wheel::StopCalibrate();
         UpdateCapture();
         ForgetUpdateDialog();
+        ForgetDownloadDialog();
         ForgetQuitPrompt();
         report::NoteMenuClosed();
         XamNotifySystemUi(false);
@@ -1234,9 +1387,9 @@ namespace ui
 
     void ToggleSettings()
     {
-        if (!s_ready || s_modal)
+        if (!s_ready || !SettingsMayToggle())
             return;
-        s_settingsOpen ? CloseSettings() : OpenSettings();
+        FlipSettings();
     }
 
     SDL_Window* GetWindow()

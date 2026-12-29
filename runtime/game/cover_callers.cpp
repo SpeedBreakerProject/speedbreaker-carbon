@@ -137,28 +137,28 @@ namespace
     }
 }
 
-// The game's ePoly vertex writer: Most Wanted's sub_824457B0; NFS: Carbon's
-// game/carbon/cover_callers.cpp builds this file with its own, sub_824F0418
-// (the same writer: four 32-byte ePolys at r3).
-#ifndef SB_COVERS_WRITER
-#define SB_COVERS_WRITER sub_824457B0
-#endif
-// SB_HOOK/SB_ORIGINAL (region/region.h) of the writer's name, expanded first.
-#define SB_COVERS_HOOK(f) SB_HOOK(f)
-#define SB_COVERS_ORIGINAL(f) SB_ORIGINAL(f)
-
 // The ePoly vertex writer (cover_callers.h): with NFSMW_LOG_COVERS=1, the
-// quad it wrote (at r3) and the return addresses above the call.
-SB_COVERS_HOOK(SB_COVERS_WRITER)
+// quad it wrote (at r3) and the return addresses above the call. NFS: Carbon's
+// (game/carbon/cover_callers.cpp builds this file) is the same writer at
+// another address: four 32-byte ePolys at r3.
+#ifdef SB_GAME_CARBON
+extern "C" PPC_FUNC(__imp__sub_824F0418);
+#define SB_COVERS_ORIGINAL __imp__sub_824F0418
+PPC_FUNC(sub_824F0418)
+#else
+extern "C" PPC_FUNC(__imp__sub_824457B0);
+#define SB_COVERS_ORIGINAL SB_ORIGINAL(sub_824457B0)
+SB_HOOK(sub_824457B0)
+#endif
 {
     if (!game::covers::Enabled() || !ctx.r3.u32)
     {
-        SB_COVERS_ORIGINAL(SB_COVERS_WRITER)(ctx, base);
+        SB_COVERS_ORIGINAL(ctx, base);
         return;
     }
     const uint32_t dest = ctx.r3.u32;
     const game::covers::Chain chain = CallChain(ctx, base);
-    SB_COVERS_ORIGINAL(SB_COVERS_WRITER)(ctx, base);
+    SB_COVERS_ORIGINAL(ctx, base);
     uint32_t words[16];
     for (uint32_t v = 0; v < 4; v++)
         for (uint32_t j = 0; j < 4; j++)

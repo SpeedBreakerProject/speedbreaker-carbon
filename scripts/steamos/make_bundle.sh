@@ -23,7 +23,8 @@
 # bundle/README-carbon.md as its README, bundle/README-carbon-steam-frame.md
 # for arm64), and its launcher's DATA_NAME (where
 # its log goes when the folder isn't writable) is speedbreaker-carbon, the
-# data folder runtime/user/paths.h names. --test (as make_app.py --test for
+# data folder runtime/user/paths.h names, and its APP_NAME (the game's name in
+# the launcher's message) SpeedBreaker: Carbon. --test (as make_app.py --test for
 # the Mac): <name>-test/, in <name>-test-<commit>-steamos-<arch>.tar.xz only
 # (no copy by version), and VERSION says "(test)". SB_XZ_THREADS sets xz's
 # threads (default 0: every core).
@@ -84,6 +85,7 @@ case "${GAME_KEY:-mw}" in
         if [ $ARCH = arm64 ]; then README=README-carbon-steam-frame.md; else README=README-carbon.md; fi ;;
     *) echo "make_bundle.sh: $BUILD is a build for SB_GAME=$GAME_KEY, which has no bundle here" >&2; exit 1 ;;
 esac
+APP_NAME=$TITLE
 if [ $TEST = 1 ]; then NAME="$NAME-test" TITLE="$TITLE (test)"; fi
 STAGE="$OUT/$NAME"
 
@@ -102,6 +104,23 @@ VERSION="$(define VERSION)"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "make_bundle.sh: no version in $BUILD (project() in CMakeLists.txt)" >&2; exit 1; }
 COMMIT="$(define COMMIT)"
 [ "$(define DIRTY)" = 1 ] && COMMIT="$COMMIT-dirty"
+# The release tag it is published as (NFSMW_BUILD_TAG: the update check's
+# identity, -DSB_RELEASE_TAG): v<version>. A release bundle without it
+# would be a development build forever (it never updates itself), one with
+# another version's would compare wrongly. SB_UNTAGGED=1 makes a bundle of an
+# untagged build anyway, to try it (never a release).
+TAG="$(define TAG)"
+if [ -n "$TAG" ] && [ "$TAG" != "v$VERSION" ]; then
+    echo "make_bundle.sh: the build is tagged $TAG, not v$VERSION (its version on SteamOS): reconfigure with -DSB_RELEASE_TAG=v$VERSION" >&2
+    exit 1
+fi
+if [ -z "$TAG" ]; then
+    if [ "${SB_UNTAGGED:-0}" != 1 ]; then
+        echo "make_bundle.sh: a release bundle needs the build's release tag: reconfigure with -DSB_RELEASE_TAG=v$VERSION and build again (SB_UNTAGGED=1: a bundle to try, never a release)" >&2
+        exit 1
+    fi
+    echo "make_bundle.sh: warning: an untagged build (SB_UNTAGGED=1): a development bundle, not for release" >&2
+fi
 case "$COMMIT" in
     "" | unknown*) echo "make_bundle.sh: warning: the build doesn't know its commit" >&2 ;;
     *-dirty) echo "make_bundle.sh: warning: the build is $COMMIT (uncommitted changes): not for release" >&2 ;;
@@ -146,10 +165,20 @@ if readelf -d "$GAME" | grep -qE '\((RUNPATH|RPATH)\)'; then
 fi
 cp "$SCRIPTS/bundle/speedbreaker.sh" "$STAGE/"
 if [ "$DATA_NAME" != speedbreaker ]; then
-    sed -i "s/^DATA_NAME=speedbreaker\$/DATA_NAME=$DATA_NAME/" "$STAGE/speedbreaker.sh"
+    sed -i -e "s/^DATA_NAME=speedbreaker\$/DATA_NAME=$DATA_NAME/" -e "s/^APP_NAME=\"SpeedBreaker\"\$/APP_NAME=\"$APP_NAME\"/" "$STAGE/speedbreaker.sh"
 fi
 grep -qx "DATA_NAME=$DATA_NAME" "$STAGE/speedbreaker.sh" || { echo "make_bundle.sh: the launcher has no DATA_NAME=$DATA_NAME line" >&2; exit 1; }
+grep -qx "APP_NAME=\"$APP_NAME\"" "$STAGE/speedbreaker.sh" || { echo "make_bundle.sh: the launcher has no APP_NAME=\"$APP_NAME\" line" >&2; exit 1; }
 cp "$SCRIPTS/bundle/$README" "$STAGE/README.md"
+# RecompLauncher starts the program this names. Without it, it takes the
+# biggest one named like the game, lib/SpeedBreaker, which can't start on its
+# own (GitHub #144, #148).
+cp "$SCRIPTS/bundle/recomplauncher.json" "$STAGE/"
+if [ "$TITLE" != SpeedBreaker ]; then
+    sed -i "s/\"name\": \"SpeedBreaker\"/\"name\": \"$TITLE\"/" "$STAGE/recomplauncher.json"
+fi
+grep -q "\"name\": \"$TITLE\"" "$STAGE/recomplauncher.json" && grep -q '"program": \["speedbreaker.sh"\]' "$STAGE/recomplauncher.json" ||
+    { echo "make_bundle.sh: recomplauncher.json doesn't name $TITLE and speedbreaker.sh" >&2; exit 1; }
 chmod 755 "$GAME" "$STAGE/speedbreaker.sh"
 echo "$TITLE v$VERSION ($COMMIT, built $(date -u -r "$BIN" +%F)), SteamOS $ARCH" > "$STAGE/VERSION"
 
@@ -303,13 +332,13 @@ fi
 
 # No folder of the build machine in what's published (the sources are named
 # from the repository root, CMakeLists.txt's -ffile-prefix-map; FFmpeg-XMA is
-# built without debug information, scripts/build_ffmpeg_xma.sh). tools/ and
-# ppc/ may be links into another checkout. The home folder too: a removed
+# built without debug information, scripts/build_ffmpeg_xma.sh). tools/, ppc/
+# and ppc-carbon/ may be links into another checkout. The home folder too: a removed
 # RUNPATH (patchelf above) leaves its text behind, so a library folder under
 # ~ (a hand-built SDL3 in ~/deps) is kept out at configure time instead
 # (-DCMAKE_SKIP_BUILD_RPATH=ON, as the README's Steam Frame line does).
 folders=(-e "$SRC" -e "$BUILD")
-for d in tools ppc; do [ -L "$SRC/$d" ] && folders+=(-e "$(dirname "$(readlink -f "$SRC/$d")")"); done
+for d in tools ppc ppc-carbon; do [ -L "$SRC/$d" ] && folders+=(-e "$(dirname "$(readlink -f "$SRC/$d")")"); done
 [ "${#HOME}" -gt 1 ] && folders+=(-e "$HOME/")
 leaks="$(grep -aoF "${folders[@]}" "$GAME" | sort | uniq -c || true)"
 if [ -n "$leaks" ]; then
@@ -328,9 +357,17 @@ fi
 
 {
     echo "$TITLE v$VERSION ($COMMIT), $TYPE build for SteamOS $ARCH, bundled $(date -u '+%F %T UTC')"
+    # The launcher reads this line (bundle/speedbreaker.sh, runtime_check): it
+    # compares GLIBC_x and GLIBCXX_y, before the parentheses, with the runtimes
+    # the game would run on, and says so on screen when they're older. Keep its
+    # form: "Needs: GLIBC_<version> and GLIBCXX_<version> (...)".
     echo "Needs: $need_glibc and $need_cxx ($runtimes: glibc $have_glibc, $have_cxx)"
     echo "From the system: ${system[*]} (and what SDL loads at run time)"
 } > "$STAGE/bundle-info.txt"
+# Every file of the bundle. The launcher reads it too (bundle/speedbreaker.sh,
+# old_libraries): a library in lib/, lib/cxx/ or lib/glibc/ that it doesn't
+# list is taken for an earlier release's, left by unpacking over it, and
+# removed. Keep its form: "<sha256>  <path>", lib/SpeedBreaker among them.
 (cd "$STAGE" && find . -type f ! -name SHA256SUMS | sort | sed 's|^\./||' | xargs sha256sum > SHA256SUMS)
 
 # The host's side, when this runs in a distrobox: what the launcher will find.

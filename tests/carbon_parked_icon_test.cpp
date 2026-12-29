@@ -4,7 +4,7 @@
 // the 640x480 front end, pulsing. On a 16:10 screen Vert+ shows the rows below
 // the 16:9 band, and the band clip let the icon through whenever its pulse
 // scaled it up across the band's edge: a ring of arrows at ~31% across, at the
-// bottom, all the time (operator, Steam Deck and Mac, 2026-10-20..23). The
+// bottom, all the time (seen on a Steam Deck and a Mac, 2026-10-20..23). The
 // extents below are the icon's draws as logged on the Mac at 1280x800
 // (front-end y scale 0.828, band +-0.9). Also reads the two games' answers to
 // game::FrontEndParksByCentre and the renderer's use of the rule.

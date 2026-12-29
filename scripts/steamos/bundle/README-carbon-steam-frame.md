@@ -17,7 +17,8 @@ from it on the first run. `VERSION` says which build this is. It is separate
 from SpeedBreaker (Most Wanted): its own folder, its own saves and settings,
 and either can be installed without the other.
 
-It runs on the Frame's SteamOS as it is and needs no developer tools.
+It needs SteamOS 0.5.11 or later and no developer tools. On an older SteamOS
+it says so and doesn't start.
 
 ## 1. Open the Frame's desktop
 
@@ -43,9 +44,11 @@ Keep the folder on the Frame's internal storage, and don't use `:`, `;` or
 
 To update later, unpack the newer download over the same folder (the same
 command). Your Steam shortcut keeps working, and your saves, settings and the
-installed game are kept (they're elsewhere, below). Settings menu > Advanced >
-**Check for Updates** says whether a newer one is out. Nothing is checked
-online unless you press Check for Updates.
+installed game are kept (they're elsewhere, below). The first start deletes
+the libraries in `lib/` that the newer release doesn't have (`SHA256SUMS`
+lists what it has), and nothing else. Settings menu > Advanced > **Check for
+Updates** says whether a newer one is out. Nothing is checked online unless
+you press it, or turn on **Check for Updates at Startup** (new).
 
 ## 3. Add it to Steam
 
@@ -87,6 +90,11 @@ installing.
 - **Frame rate**: if the picture isn't smooth in the headset, set
   **Display > Frame Rate** to **30**: the VR compositor shares the graphics
   chip.
+- **Graphics driver**: `speedbreaker.sh` asks the Frame's graphics driver
+  to draw straight to memory instead of through the chip's tile memory,
+  which is faster for this game (`last-run.log` says so). To leave the
+  driver its own choice, set the shortcut's launch options to
+  `NFSMW_TURNIP_SYSMEM=0 %command%`.
 
 ## Where things are
 

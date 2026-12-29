@@ -4,6 +4,460 @@ What changed in each SpeedBreaker release for NFS: Most Wanted, newest first. Ea
 its entry here, and the game shows the entry once, the first time a new version starts (offline:
 it's built into the game).
 
+## v0.2.10
+
+### What's new
+
+- **Faster on Intel's built-in graphics, with the same picture**: on a laptop with Intel UHD 620
+  graphics (Windows), the career's first race runs at about 37 fps at 1x instead of 30, and a busier
+  Quick Race at 34 to 37 instead of 20 to 22. Every object was drawn with steps that only flat
+  rectangles need, and Intel's chips paid most for them. Other graphics chips have less work too: in
+  that Quick Race about 15% less on a Steam Frame, and 8% on an M1 Pro Mac at 2x.
+- **A shorter wait before the first race after installing or updating**: the game builds its shaders
+  then, once. That now takes about 12 seconds instead of 24 on the same laptop, 1 instead of 2 on a
+  Steam Machine, and 7 instead of 8 on an M1 Pro Mac.
+- **Internal Resolution 0.75x**: Settings > Graphics > Internal Resolution has a step below 1x, for
+  slow graphics chips. The picture is a little softer. On the same laptop it makes the menus about
+  25% faster and races about 15%; on an iPhone 18 Pro Max the graphics chip has 20% less work.
+- **Android: Back opens the settings** (GitHub issue #150, asked for by EFIShell0): the phone's Back
+  button or gesture opens SpeedBreaker's settings and closes them again. With the gesture it takes
+  two swipes: the first only brings up Android's own bars. Tapping with three fingers still works.
+
+### Fixed
+
+- **A rare freeze as a race loads**: about one race in 2,500 in our tests never started. The game
+  stopped for good on the way into it and had to be closed. The cause is in the original game's own
+  file loading: now and then it missed that a file was ready, and waited for it forever. Every
+  earlier version could do this, on every system.
+- **Android: the game closed when Internal Resolution was set to 1x or higher.** It happened every
+  time on the Pixel 7 Pro: the phone's graphics driver crashed on a shader that sharpens the menus
+  and movies.
+- **Android: the game closed or froze as it started on a Moto g55 5G** (GitHub issue #154, reported
+  by MadDevilBR). The driver of its PowerVR graphics chip fails when the game hands over textures in
+  the usual way, and it can hang once the game has loaded the finished shaders saved at an earlier
+  start. On PowerVR chips SpeedBreaker now hands over textures in an older way and prepares its
+  shaders anew at each start, which takes a little longer. With both done by hand, the game started
+  five times in a row on MadDevilBR's phone.
+- **Android: some controllers weren't recognized** (GitHub issue #154, reported by MadDevilBR).
+  Android may list a controller as a keyboard if it can also send a keyboard's keys. SpeedBreaker
+  ignored such a controller: its A button acted as Start, and its sticks did nothing. Now every
+  device with A, B, X and Y buttons and a stick counts as a controller, and triggers that are plain
+  buttons work too. So far we've tested this with simulated controllers, not with MadDevilBR's.
+- **The World Map on 16:10 and 4:3 screens** (GitHub issue #137, reported by SecularSteve): its dark
+  background stopped short of the top and bottom of the screen, which left a bright strip at both.
+  It now covers the whole screen.
+- **The mini-map's roads meet** (GitHub issue #145, found by TheDomTron): where two pieces of the
+  mini-map join, roads jumped by up to one and a half pixels at 720p, and more at higher
+  resolutions. The original game trims half a pixel of texture off each piece's edges. SpeedBreaker
+  now draws the pieces whole.
+- **RecompLauncher on Linux** (GitHub issues #144 and #148, reported by alexhuendemon and
+  Zillaspok038): it started the program in `lib/`, which can't run on its own. The Linux downloads
+  now tell it to start `speedbreaker.sh`.
+
+## v0.2.9
+
+### What's new
+
+- **Android (beta)** (GitHub issue #7, asked for by abhayap): SpeedBreaker for Android 10 or later,
+  on 64-bit phones and tablets with Vulkan 1.2 graphics, as `SpeedBreaker-android-arm64.apk`. You
+  install the game from your own disc image, picked in Android's file picker, and play with a
+  controller. It aims for 60 fps; a phone that can't keep up runs it at a lower frame rate, at the
+  game's normal speed. It's a beta, tested on one phone so far: a Pixel 7 Pro, at about 45 fps
+  at first and about 30 once the phone is hot. Newer phones are expected to get closer to 60.
+- **Catch Up** (PR #122 by Bl4ckH4nd-87): Settings > Game > Catch Up sets how much the AI catches
+  up. 100%, the default, is the game's own; 50% weakens it. It changes at once.
+- **Motion Blur Off** (GitHub issue #110, asked for by Billabong1985; from krittinen's PR #128):
+  Settings > Graphics > Motion Blur has Original, the default, and Off. Off removes the game's
+  screen-wide blur at speed and while boosting, and keeps the rest of the picture.
+- **Intel integrated graphics on Linux run lighter** (#121, reported by YALdysse): they now get the
+  fewer render passes and lighter shadow work Windows already uses there. In a race on the laptop
+  in #121, about 51 fps instead of 46.
+- Settings > Graphics: Internal Resolution is now the first row.
+- A one-time note says how to open the settings, until you've opened them yourself.
+
+### Fixed
+
+- **The sound on Windows with stereo speakers or headphones** (reported by RoberMC in GitHub
+  issue #117): the game played about 10 dB quieter than it should, so it needed the Windows
+  volume turned up well past other games'. The game mixes its sound in 5.1, and the stereo
+  mixdown SpeedBreaker left to its audio library turned it down to about a third. SpeedBreaker
+  now mixes it down itself, at the game's own level, the way macOS does, with a limiter that
+  keeps the loudest moments from distorting. If you turned the Windows volume up for
+  SpeedBreaker, you can turn it back down. On a Mac, iPhone, iPad, Steam Deck or other SteamOS
+  device, and with 5.1 or 7.1 speakers (7.1 Speakers on or off), the sound is unchanged.
+- **Black pictures at the start of the first race after installing**: a Quick Race could begin with
+  several seconds of black or incomplete pictures while its shaders were built (4 to 6 seconds on a
+  Mac). The game now waits for them instead, once: about 8 seconds on that Mac, about 25 seconds on
+  a slow Windows laptop.
+- **Zstandard 1.6.0, for texture mods** (from feelbadinc's PR #109): the decoder that unpacks
+  texture mods' `.zst` files is updated from 1.5.7 to 1.6.0, which fixes CVE-2026-124851 (streaming
+  decompression of a malformed file could expose uninitialized memory). Texture mods are its only
+  use, so nothing else in the game changes.
+- A single picture could come out black, with only the dials on it, the first time in a session the
+  game changed how it draws a race. It showed on a phone; on other systems it mostly fell into the
+  race's opening fade. Windows had most of this fix already.
+- Windows: an install into a folder you choose now puts a SpeedBreaker shortcut to SpeedBreaker.exe
+  in it, and the last installer page says where SpeedBreaker.exe is, with a button for a desktop
+  shortcut (#141).
+- Mac: Cmd+, opens and closes the settings again. Since v0.2.0 one press did both at once, so
+  nothing seemed to happen.
+- A game copy set up by hand (game/files, or Documents/game/files on iPhone and iPad) with files
+  missing or cut short is no longer started, where it crashed: the game says the copy is incomplete
+  and the log names the files.
+- SteamOS: the launcher deletes the libraries an update unpacked over the old folder left in `lib/`.
+- SteamOS: if the system is too old for the download, the launcher now says so ("SpeedBreaker needs
+  a newer SteamOS.") instead of closing with no message.
+
+## v0.2.8
+
+### What's new
+
+- **Controller remapping** (GitHub issue #27, asked for by m9cy884mv6-a11y): Settings > Controls >
+  Controller has a row for each driving action, under the keyboard's rows. Press A on a row, then
+  the button you want for it: any button, a trigger, a stick click, a push of the right stick or
+  the D-pad. The action that had that button takes the row's old one. Start cancels, X puts a row
+  back, and Reset to Default puts them all back to the game's own controls. A change applies at
+  once, even in a race, and the game's own controls pictures, on the loading screens and in
+  Options > Controls, show your buttons. Steering stays on the left stick, the menus keep A and B,
+  and the keyboard and a racing wheel keep the game's own bindings. It builds on feelbadinc's work
+  in PR #109.
+- **Settings > Fixes** (from feelbadinc's PR #109): fifteen rows for bugs in the original game and
+  for choices it never offered. Each starts at what the original game does, so nothing changes
+  until you change one. To fit the new page, the Settings tabs are a little wider and each page
+  shows one row fewer.
+- **The bug fixes there**: Fix Timebug (the race clock drifts over a long session: after 5 hours of
+  play it runs about 5 % fast), Fix Stuck Weather (weather a cutscene set and never cleared), Fix
+  Busted Scenes (heat levels 2 and 3 play the busted scenes meant for them, not those of level 4
+  and up), Fix Leaderboard Refresh (the race leaderboard switches between names and gaps every 3.1
+  seconds at 60 fps, as it does at 30), Fix Cop Spoiler Damage (Sgt. Cross's Corvette and the
+  unmarked Corvettes show damage on their spoilers) and Fix Pursuit Crashes (two crashes during
+  pursuits).
+- **The choices there**: Intro Videos (which ones play at start), Subtitles (the story movies'
+  subtitles: Auto, Force On or Force Off), Skip EA Trax™ In-Game (in a race, D-pad Up skips to the
+  next song and the standings move to D-pad Down), Percent Complete in 1-Lap Races (the COMPLETE %
+  meter of Sprint races instead of LAP 1/1), Main Menu Quit (B on the main menu quits the game; not
+  on iPhone and iPad), Hide Xbox Live Entry, Hide ESRB Disclaimer (on the USA disc), Mirror in Chase
+  Cams (Hidden takes the rear-view mirror out of the two chase cameras) and Tips on Loading Screens
+  (Hidden shows neither a tip nor the gamepad layout while loading).
+- **Less power on a Mac, iPhone and iPad** (PR #93 by Simonxdd): the game's command processor and
+  its waits for the GPU and for the next frame now sleep until there's work, instead of checking
+  again and again. It's on by default on Apple's systems. On our iPhone 18 Pro Max, in 33-minute
+  races at Frame Rate 60 on the charger, the phone stayed at iOS's coolest heat level the whole
+  way, where without it the phone reached "serious" in 8 to 14 minutes, and the game's CPU drew
+  0.24 W in a race instead of 1.36 W. On a Mac the CPU wakes about 80 % less often. Other systems
+  keep the old waits until they're measured there. To wait the old way, start the game with
+  `NFSMW_EFFICIENCY=cpspin,gpuwait,sleep0,lateguard`.
+- **Faster shadows on three kinds of machine, with the same picture**: on the Steam Frame, about
+  0.6 ms (6 %) less GPU time a frame at 1x; on a Steam Deck, 0.4 ms (3.6 %) less in handheld mode;
+  on Windows with an Intel integrated GPU, 1.3 ms less a frame in a race and about 1 fps more on a
+  ThinkPad T14 (UHD 620). The game's own check found the shadows identical, texel for texel. To
+  turn it off, start the game with `NFSMW_SHADOW_DEFER=0` (the Frame and the Deck) or
+  `NFSMW_SHADOW_COPY=0` (Windows).
+- **Linux with an Intel integrated GPU** (GitHub issue #121, reported by YALdysse): Internal
+  Resolution's Auto now picks 1x there, as it does on Windows. It picked 2x, and the laptop in #121
+  raced at 26 to 32 fps with it. An Internal Resolution you set yourself still wins. On Windows and
+  Linux, Auto's 1x on a screen taller than 16:9 now renders 1x's own rows (1280x800 on a 1920x1200
+  screen) instead of 1280x720 stretched to fit.
+
+### Fixed
+
+- **Polish text in the save messages** (from feelbadinc's PR #109): with the game's language set
+  to Polish, the save system's messages read "LANGUAGE NOT SUPPORTED". They're now in Polish, and
+  six other Polish texts were corrected.
+- **Steam Frame on SteamOS 0.5.11**: the game crashed about 47 seconds after it started, every
+  time, and v0.2.7 does too. The graphics driver that came with that update (Mesa 27) fails on the
+  way the game's shaders write the Xbox 360's multiply. On the Frame, SpeedBreaker now writes it
+  another way, with the same picture. Other devices are unchanged.
+
+## v0.2.7
+
+### What's new
+
+- **Black Edition content** (GitHub issue #100): Settings > Game > Black Edition (off by default)
+  turns on the Black Edition content the original disc already holds, with no mod: ten more bonus
+  cars, a circuit, two sprints and the Black Edition Challenge. It takes effect the next time the
+  game starts. A save made with it on still loads with it off; that content is hidden again.
+  Thanks to tuhana, whose research and Xenia patch found the switch.
+- **Steam Frame: faster drawing.** The launcher asks the Frame's graphics driver to draw straight
+  to memory instead of through the chip's tile memory: on our Frame about 1 ms less GPU time a
+  frame at the default size and 3 ms at 2x, with the same picture. To leave the driver its own
+  choice, start the game with `NFSMW_TURNIP_SYSMEM=0`.
+
+### Fixed
+
+- **The bloom's dark fringe beside thin poles and wires** (GitHub issue #106, reported by
+  krittinen): at Internal Resolution 2x and up it showed as blocky patches, and in motion it
+  flickered on and off as things moved. The game draws its bloom into small pictures that stay
+  at the Xbox 360's size, and the first of them sampled only a quarter of the scene. It now reads
+  the whole scene everywhere, so the fringe holds steady, and from 2x up the small pictures are
+  read through a smoother filter, so the fringe is smooth instead of blocky. The glow keeps the
+  360's size and softness. A Steam Deck gets the steady fringe without the smoother filter, which
+  would cost it 2 to 3 fps at 1080p. To see the old picture, start the game with `NFSMW_BLOOM=off`.
+- **The installer says when a file isn't the disc** (GitHub issue #108): an .iso that isn't an
+  Xbox 360 game's image was left out of the installer's list without a word. When the installer
+  finds nothing it can install, it now lists such a file in grey, as "Not an Xbox 360 disc" or
+  "Unsupported format", and says which disc SpeedBreaker needs: the USA or the European (PAL,
+  Spanish) Xbox 360 disc of Need for Speed: Most Wanted. A file picked with Browse for image gets
+  the same sentence.
+- **The update dialog's download address**: the address of a Windows beta numbered 10 or higher
+  didn't fit beside "Download page:" and was cut off at the dialog's edge. From this version on it
+  goes on a line of its own when it doesn't fit, and shows whole.
+- **What's new breaks lines only between words**: this note could break a line inside a folder's
+  path, between a number and its unit, or between a setting's name and its value in parentheses.
+  It now keeps those together.
+- **The World Map's cursor at the Xbox 360's speed** (GitHub issue #14, reported by telmotrooper):
+  the game moves the cursor a fixed step every frame, and the Xbox 360 runs it at 30 frames a
+  second, so at Frame Rate 60 it moved twice as fast. The step is now halved at 60, so the cursor
+  moves at the 360's speed and still moves every frame. To get the old speed back, start the game
+  with `NFSMW_MAP_CURSOR=0`.
+
+## v0.2.6
+
+### What's new
+
+- **Bringing in a save** (GitHub issues #83 and #105, reported by ferarucatalin124 and ashdask):
+  a save from an Xbox 360 or from another install now comes into the game. Quit SpeedBreaker,
+  put the save in the save folder, and start the game again. It takes an Xbox 360 save package,
+  the save file taken out of one, a save's folder copied without the small file that goes beside
+  it, and the 454107D9 folder the Xenia emulator keeps its saves in. A save comes in only if it
+  passes the game's own checks, the ones it runs on its own saves. What you put in moves to an
+  `imported` folder inside the save folder, a save that's already there under the same name is
+  never replaced, and `import-log.txt` there says what came in and what didn't. The save folder
+  is `~/Library/Application Support/SpeedBreaker/save` on a Mac, `%LOCALAPPDATA%\SpeedBreaker\save`
+  on Windows, and `~/.local/share/speedbreaker/save` on Linux and the Steam Deck. On iPhone and
+  iPad, put it in the Files app under On My iPhone (or On My iPad) > SpeedBreaker instead, where
+  the game's files go; the `imported` folder and `import-log.txt` are there too, and the log also
+  says why a file there wasn't taken.
+- **Sharper shadows for less work on a Mac**: where Shadow Resolution's Auto picked 2x (Internal
+  Resolution at 2x or more), a Mac now gets a wider 3600x1600 shadow map instead of 3200x3200.
+  It gives back nearly all the detail across the picture that v0.2.2's fix for shadows missing at
+  the sides (#81) took away, and on an M1 Pro MacBook Pro it takes 1.5 to 1.7 ms less GPU time a
+  frame in a race than 2x, and about 190 MB less memory. The row shows "Auto (3600x1600)". Other
+  graphics cards keep 2x, and Steam Deck and Steam Frame keep 1x (GitHub issue #90).
+- **A gentler Frame Rate Auto on iPhone, iPad and Mac** (GitHub issue #71): Auto no longer drops
+  to 30 just because the system reports the device as hot ("serious") while the game still holds
+  60. It keeps 60 for as long as the game holds it, and drops to 30 when it can't, or at once at
+  "critical", the last step before the system starts shutting things down. At 30 it tries 60
+  again after a few minutes, even while the device is still warm, instead of waiting for it to
+  cool all the way down, which can take half an hour on a phone; a try that doesn't hold waits
+  longer before the next. Frame Rate's default is still 60.
+
+### Fixed
+
+- **The rear-view mirror and the reflections on the car**: their picture had stair-stepped edges at
+  every setting, because SpeedBreaker drew the car's surroundings with one sample a pixel where the
+  game asks for four. Now they get four (drawn at twice the size each way and averaged), so the
+  mirror's edges and lamp posts are smooth, close to the Xbox 360's. It costs about 0.4 ms of GPU
+  time a frame in a race on a Steam Deck, and nothing measurable on an M1 Pro Mac (GitHub
+  issue #89, reported by dregomz).
+- Shadow Resolution above 1x: the game checked the whole shadow map for changes at every draw that
+  uses it, and now checks again only after new data is written. On a Steam Deck, measured with the
+  3600x1600 map, that takes about 1 ms a frame off the render thread, and the busiest city stretch
+  we test runs at about 57 fps instead of 52. 1.5x and 2x went through the same check, so if you
+  chose one of them yourself, it runs lighter too.
+- iPhone, iPad, Mac, Steam Deck and Steam Machine: the game spends less of the CPU waiting, with
+  the same picture and frame rate (GitHub issue #71). Threads that wait for the GPU, for new work
+  or for their next turn now check less often and go to sleep sooner, and one late wake-up no
+  longer makes a thread spin for a whole second. In a race on an iPhone 18 Pro Max that's 6 to 16 %
+  less CPU and 9 to 21 % less CPU energy (13 to 42 % less in the menus), and on an M1 Pro Mac 4 to
+  12 % less CPU power, at the same 60 fps. On a Steam Deck only the wait for new work and the late
+  wake-up fix are on, because the other two cost frames in the busiest scenes there: about 8 % less
+  CPU in a race and 13 % less in the menus, also at 60 fps. On a Steam Machine all but the wait for
+  the GPU are on, because that one costs frames in the busiest scenes there: about 12 to 14 % less
+  CPU in a race and 9 to 15 % less in the menus, also at 60 fps. Thanks to Simonxdd for pointing at
+  the busy waits.
+- When the graphics driver stops answering and the system resets the GPU (reported with Intel
+  graphics on Windows: GitHub issues #57, #99 and #101, from Astrax2005, AhmadAbd9843 and
+  swifty-tekno), the game now closes within a few seconds and writes a crash report. Before, it
+  could also freeze for good, with no report. The resets themselves aren't fixed yet; the report
+  now says more about where they happen.
+- Sharper UI: where its last pass has nothing to do (the picture isn't enlarged, or is enlarged by
+  a whole number, as at a Mac's default), the game no longer prepares that pass every frame. On an
+  M1 Pro Mac that's about 0.2 to 0.45 ms less GPU time a frame, with the same picture.
+- On an iPhone, at 16:9 and on ultrawide screens, the menus' graffiti tags now start at the top
+  edge of the screen, as they do on a 16:10 Mac since v0.2.3 (GitHub issue #87).
+
+### More about it
+
+- NFSMW_CUBE_AA=off draws the mirror's surroundings the old way, for comparing.
+- With a German or Spanish PAL disc, saves are in `save-pal-de` or `save-pal-es` instead of
+  `save`, and that's where a save to bring in goes.
+- NFSMW_EFFICIENCY=0 makes the game wait the v0.2.5 way, and NFSMW_AUTO_FPS=classic gives Frame
+  Rate's Auto its v0.2.5 rules, for comparing. NFSMW_CPU_LOG=<seconds> (iPhone, iPad, Mac, Linux
+  and the Steam Deck) adds a line to the log with each thread's CPU use, and on iPhone, iPad and
+  Mac the CPU energy.
+- NFSMW_GPU_MARKERS=1 (or 2, for every draw) marks the GPU's progress through each frame, so the
+  crash report after a reset says which part of the picture it had finished and which it was
+  drawing. It's off by default: on Intel graphics it costs about 0.5 to 1.5 ms of GPU time a frame.
+  On Windows, the log also lists the GPU resets Windows recorded in the last 14 days.
+- NFSMW_UI_MASK_LAZY=0 prepares Sharper UI's last pass every frame, as v0.2.5 did.
+
+## v0.2.5
+
+### What's new
+
+- **7.1 Speakers** (Settings > Audio, off by default): the game's sound is 5.1, so on a 7.1
+  speaker system one pair of surround speakers stays silent. On, the two surround channels play
+  on both the side and the rear pair, each a little quieter so the total stays the same. It
+  changes nothing on outputs that aren't 7.1, and the line under the setting says whether yours
+  is (GitHub issue #91, suggested and tested by Igor4276).
+- **Shadow Edges** (Settings > Graphics): smoother sun shadows. Smooth softens the stair steps
+  along the edges of car, building and pole shadows; Classic keeps the edges as the Xbox 360 drew
+  them. Auto is Smooth everywhere except the Steam Deck, where the busiest city scenes would
+  otherwise drop an occasional frame; you can still choose Smooth there. The change takes effect
+  at once, without a restart (GitHub issue #90).
+- Shadow Resolution's Auto shows the shadow map size it picked, for example "Auto (3200x3200)".
+
+### Fixed
+
+- Steam Machine on a 3440x1440 screen at Internal Resolution 3x: the pause menu over a race holds
+  60 fps instead of about 52, and so does the busy start of a race, which dipped now and then.
+  Above 1x, the game now copies parts of the picture a cheaper way, a few times each frame; a Mac
+  at 4K and 2x runs as before.
+- The What's new note no longer shows a line that starts with an issue number, such as "#90", as
+  a heading.
+
+### More about it
+
+- NFSMW_SPEAKERS_71=0/1 and NFSMW_SHADOW_EDGES=auto/smooth/classic override the two settings.
+- NFSMW_SCALED_HOST=1 makes those copies the v0.2.4 way at every Internal Resolution, for
+  comparing (0: the new way at every one, 1x included).
+- For builders: the five Cops setup hooks of Quick Race are plain hooks now, so the region address
+  scan (runtime/region/hook_addresses.py) finds them and a regenerated region table keeps them.
+  Nothing changes in play. Thanks to HungryManticore (pull request #82).
+
+## v0.2.4
+
+### What's new
+
+- **Shadow Resolution Auto** (Settings > Graphics), the new default: 2x when Internal Resolution
+  renders at 2x or more, otherwise 1x. Car and road shadows are sharper on 1440p and 4K screens,
+  and on a 1080p screen where Internal Resolution's Auto renders at 2x (a dedicated GPU, or a Mac).
+  Where Internal Resolution stays at 1x, so do the shadows: Intel integrated graphics on Windows,
+  iPhone and iPad. Steam Deck and Steam Frame keep 1x shadows at any resolution, docked too, where
+  2x would cost too much speed. After the update, a Shadow Resolution of 1x from an earlier version
+  becomes Auto, once; 1.5x and 2x are kept, and so is a 1x you choose from now on (GitHub
+  issue #90, reported by deus-ex-machine).
+- **Player 1 follows the controller you last pressed**: with more than one controller connected,
+  pressing a button, a trigger or a stick on any of them makes it player 1, with no setting
+  needed. A docked Steam Deck in Desktop Mode now answers the pad in your hands instead of its
+  own controls, and a pad connected after the game starts works at once. Drift and a resting
+  trigger never count. The settings menu follows player 1 too. In split screen, player 1 keeps
+  the controller used before split screen began, and player 2 joins as before (GitHub issue #66,
+  suggested by krittinen).
+- **Updates at startup**: once at each launch, SpeedBreaker asks GitHub whether a newer version is
+  out. If so, a short notice says so, and Settings offers "Update to v0.x.y", which shows what's
+  new and the download page (in your browser, or as a QR code to read with a phone). Only the
+  question goes out, with the version you run: nothing about you or this device. Turn it off with
+  Settings > Advanced > Check for Updates at Startup; Check for Updates still works by hand.
+- **Intel Macs** (build from source, community-tested): SpeedBreaker now builds and runs on an
+  Intel Mac with macOS 15 or later and a CPU with AVX2, using MoltenVK 1.4.2. There's no Intel
+  Mac download; the README's "Building from source" has the steps. A player runs it with an AMD
+  Radeon RX 6600 XT; we have no Intel Mac to test on, and Intel graphics haven't been tried.
+  Thanks to vorno-crole (pull request #58).
+- **Cops in Quick Race** (Quick Race > Custom Race, in the race options): a new Cops row, Off by
+  default, puts the police in Circuit, Sprint, Lap Knockout and Speedtrap races. It's offered in
+  single player only (not in Drag races or split screen). Thanks to HungryManticore (pull
+  request #82).
+- **The German (PAL) disc, in builds from source.** A build with its code (README, Building from
+  source, step 2) plays it like the Spanish one: its own code, German movies and police radio, and
+  German as the Language row's default. It installs beside a USA or Spanish install, with its saves
+  in their own folder (save-pal-de/). The downloads don't include it yet: their installer refuses
+  the German disc up front, saying it needs a build with its code. Thanks to JokerGermany (pull
+  request #88).
+
+### More about it
+
+- NFSMW_QUICK_RACE_COPS=0 removes the Cops row.
+- For builders: ppc-pal-de/ from config/pal-de/ (-DSB_PAL_DE=OFF leaves it out).
+  survey/func_map.py and survey/region_map.py --region pal-de made its tables, and do the same for
+  another region (docs/REGION_PAL_DE.md).
+
+## v0.2.3
+
+### What's new
+
+- **Sharper UI** (Settings > Graphics, on by default): above 1x Internal Resolution, the menus'
+  and the HUD's text, icons and panels are enlarged with a sharper filter instead of a blur, so
+  they look crisper on 1440p and 4K screens. Where the finished picture is then enlarged to the
+  screen by an uneven factor (for example 1440p to 4K), the UI's pixels also take FSR 1's
+  edge-aware upscale instead of the bicubic one and skip the anti-aliasing pass, which had
+  softened and dimmed them, at every screen shape (16:10 and ultrawide included). The art,
+  layout and colors are the game's own; only the enlarging changes. Off is exactly as before
+  (GitHub issue #85, suggested by The-RiVaL).
+- **Movie Upscaling** (Settings > Graphics, Sharper by default): the game's 720p movies (the
+  intro and the cutscenes) are enlarged with a sharper, edge-aware filter: FSR 1's upscale where
+  the movie reaches the screen at 1x, the same filter as Sharper UI above 1x, and a Lanczos
+  filter on iPhone and iPad at 1x. Colors and brightness are unchanged. Original keeps the
+  movies as before.
+- Anisotropic Filtering's Auto is 16x on a Mac rendering at 1x Internal Resolution (was 4x on
+  Macs with integrated graphics): roads and lane markings ahead stay sharper, at no measurable
+  cost. Above 1x, and on other devices, Auto is unchanged.
+- Mac: the game uses a little less CPU in races and in the menus, with the same frame rate: the
+  part that stands in for the Xbox 360's graphics command processor goes to sleep sooner while it
+  has no work.
+
+### Fixed
+
+- Menu edges on screens taller than 16:9 (a 16:10 MacBook, the Steam Deck, an iPad) with Aspect
+  Ratio on Fill Screen (GitHub issue #87, reported by DoubleDips): the black graffiti header of the
+  Options screens no longer ends in a straight cut with the 3D scene showing above it (the game
+  draws it a little past the top of a 16:9 picture; on a taller screen its top part is now drawn a
+  little taller so it reaches the screen's edge), and the graffiti tags that drip into view on the
+  Options menu now start at the top of the screen instead of a little below it. 16:9 pictures are
+  unchanged. The dim behind a dialog ("Loading a new alias", "No aliases were found") now reaches
+  the top row of the screen.
+- The Rap Sheet's black page now fills the whole screen at every screen shape, 16:9 included,
+  instead of leaving a thin frame of the scene behind it (as the Blacklist bios already do since
+  v0.1.6). The dialog dim's top rows are dimmed at 16:9 too.
+
+### More about it
+
+- NFSMW_SHARP_UI=0/1 and NFSMW_MOVIE_UPSCALE=original/sharper override the two settings.
+  NFSMW_UI_MASK=0 keeps Sharper UI but turns off the UI's FSR 1 pass at the screen (it never
+  runs with HDR Output on, at 1x, or when the picture is enlarged by a whole number).
+- Mac: NFSMW_CP_IDLE_SPIN_US sets how long the command processor waits for new work before it
+  sleeps, in microseconds: 500 on a Mac now; 2000, as before, on iPhone, iPad, Linux, SteamOS
+  and Windows.
+- NFSMW_EDGE_PIECES=0 turns off the taller-screen fixes for the Options screens' graffiti header
+  and tags above, for comparing with the earlier picture.
+
+## v0.2.2
+
+### Fixed
+
+- Distant grass on the roadside verges still turned black on AMD Radeon RX 6000 cards under
+  Windows (#67, #54): v0.2.1's fix was aimed at the wrong thing. AMD's Windows driver picked the
+  close-up row of lighting values in the shader that draws the far part of the verge, so the far
+  band came out at about a fifth of its brightness. On AMD's own driver, pixel shaders now keep the
+  Xbox 360's registers as separate variables, which it compiles correctly; other GPUs and drivers
+  run the same shaders as before. Reported by siddharthkuradia and agustinlopez9; thanks to
+  siddharthkuradia and ZeroDarlingxx for the RenderDoc captures and for testing the fix.
+- The sun's shadows now reach the left and right edges of the picture at every screen shape,
+  16:9 included. The game fits its shadow map to a narrower view than the one it draws, so the
+  picture's sides came out unshadowed: on an ultrawide screen (Aspect Ratio on Fill Screen) by a
+  wide margin, and at 16:9 near the camera, where the original game on the Xbox 360 also left
+  these gaps. The shadow map now covers the whole view, so its shadows are a little softer than on
+  the 360; Shadow Resolution 1.5x or 2x sharpens them again (GitHub issue #81, reported by
+  Nelson340; krittinen spotted it at 16:9 too).
+- With HDR Output on, the game seen through the settings overlay looks as it does in SDR: it no
+  longer brightens under the panel when HDR comes on, and bright highlights, such as the shine on
+  a car's hood in the menus, no longer show through the window.
+- Windows (beta): the sun's shadows cost the graphics chip less each frame, with the same picture,
+  as in Windows beta 4 (the Mac, iPhone and iPad have done this since v0.2.0).
+
+### More about it
+
+- Shadows: NFSMW_SHADOW_FIT=view (the default) fits the shadow map to the view's own projection;
+  =aspect widens the game's fit with the screen only (a no-op at 16:9), and =game keeps the
+  original fit, for comparison.
+- AMD: the log's "[renderer] shader registers:" line says which shaders use separate variables
+  ("variables in pixel shaders" on AMD's own driver, "array" elsewhere). NFSMW_SCALAR_REGS=0 turns
+  it off, 1 uses them in vertex shaders only, 2 in pixel shaders only (the default there), 3 in
+  both. Testers found that only the pixel shaders matter: 2 and 3 fixed the grass, 0 and 1 didn't.
+- Windows: the log's "[renderer] deferred shadow resolves" line says the shadow map is sampled in
+  place; NFSMW_SHADOW_DEFER=0 turns it off. Linux and SteamOS are unchanged.
+
 ## v0.2.1
 
 ### What's new

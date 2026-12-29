@@ -40,7 +40,7 @@ namespace
     struct Binding { int32_t action; size_t input; int flag; };
     using Map = std::vector<Binding>;
 
-    // The game's own Control Type 1 (stick), as its data has it.
+    // The game's own Control Type 1 (stick), as its data has it (NFSMW_CONTROLLER_LOG=all dumps it).
     Map OwnMap()
     {
         return { { kSteerL, In("ALX_L"), 0 }, { kSteerR, In("ALX_R"), 0 }, { kGas, In("R"), 0 }, { kBrake, In("L"), 0 },

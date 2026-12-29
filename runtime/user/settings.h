@@ -60,12 +60,23 @@ namespace settings
         Mipmaps,
         InternalResolution,
         ShadowResolution,
+        ShadowEdges,     // the sun shadow's edges: Smooth (PCF) or Classic (gpu/shadow_auto.h ShadowEdgesSmooth)
+        SharpUi,         // Sharper UI: the front end's magnified art reconstructed (gpu/sharp_ui.h)
+        MovieUpscaling,  // how movies are enlarged while they play at 1x or below (video/upscale.h MoviePass)
+        MotionBlur,    // the game's blur pass (gpu/renderer's ShaderOverride): Original or Off
         WindowWidth,   // hidden: the window's size, remembered between runs
         WindowHeight,  // hidden
+#ifndef SB_GAME_CARBON
+        // Hidden: 1 once MigrateShadowResolution turned a pre-v0.2.4 file's
+        // Shadow Resolution 1x into Auto (0 in every other file). (Most
+        // Wanted's versions; Carbon offers no Shadow Resolution.)
+        ShadowResolutionVersion,
+#endif
         // Audio
         MasterVolume,
         Mute,
         MuteInBackground,
+        Speakers71,  // 7.1 Speakers: the surrounds on both pairs of a 7.1 output (apu/speaker_layout.h)
         // Input
         StickDeadzone,
         TriggerDeadzone,
@@ -143,16 +154,56 @@ namespace settings
         // Action order. Hidden: the page draws its own rows (one input per
         // action; assigning swaps). All at their defaults (the game's
         // drive_analog), the game's own bindings are left alone
-        // (game/carbon/controller_remap.cpp). Most Wanted's build of this
-        // source has none (its remap is its own branch's).
+        // (game/carbon/controller_remap.cpp).
         PadGas, PadBrake, PadEbrake, PadNitrous, PadSpeedbreaker, PadShiftUp, PadShiftDown,
         PadCamera, PadLookBack, PadCrew, PadReset, PadEngage, PadPadLeft, PadPadRight, PadPadDown,
+        // Fixes (the [fixes] table): the one of Most Wanted's that has its
+        // like in Carbon (game/carbon/xbox_live.cpp). The others, and Mods,
+        // are hooks in Most Wanted's own code and packs for its own textures:
+        // Carbon's settings.toml and its menu have no rows for them.
+        HideXboxLiveEntry,
+#else
+        // Controls > Controller (the [controller] table): the pad input each
+        // of the game's driving actions is on (game/controller_layout.h's
+        // Input, by its token), in its Action order. Hidden: the page draws
+        // its own rows (one input per action; assigning swaps). All at their
+        // defaults (the game's configuration 1), the game's own bindings are
+        // left alone (game/controller_remap.cpp).
+        PadGas, PadBrake, PadEbrake, PadNitrous, PadSpeedbreaker, PadShiftUp, PadShiftDown,
+        PadCamera, PadLookBack, PadLookBack2, PadReset, PadEngage, PadWorldMap, PadSms, PadBlacklist,
+        // Fixes (the [fixes] table): game/fixes.cpp
+        FixTimebug,
+        FixStuckWeather,
+        FixBustedScenes,
+        FixLeaderboardRefresh,
+        FixCopSpoilerDamage,
+        FixPursuitCrashes,
+        IntroVideos,
+        InGameTraxSkip,
+        PercentComplete1Lap,
+        MainMenuQuit,
+        HideXboxLiveEntry,
+        HideEsrbDisclaimer,
+        MirrorInChaseCams,
+        TipsOnLoadscreens,
+        Subtitles,
+        // Mods (the [mods] table): game/mods.cpp
+        GamepadPrompts,
+        HdHudMod,
 #endif
         // Advanced
         AsyncShaders,
         PerformanceOverlay,
+        UpdateCheck,  // Check for Updates at Startup (update/updater.h); the menu shows it after Check for Updates
         // Game (the [game] table)
         GameLanguage,  // game/language.cpp: the game's language, game::language's ids (English = 0)
+#ifndef SB_GAME_CARBON  // Most Wanted's own
+        BlackEdition,  // game/black_edition.h: the disc's Black Edition content (GitHub #100); at launch
+        // How much of the AI's catch-up the races keep (game/catch_up.h): 1 the
+        // game's own weights, 0.5 half of the help and the lift. Live: read
+        // where the weight is used.
+        CatchUp,
+#endif
         Count
     };
     constexpr size_t kCount = size_t(Id::Count);
@@ -160,7 +211,11 @@ namespace settings
     // Key: a key code of user/key_names.h (0: no key), saved by its name
     // there ("w", "left_shift", "none"); the menu takes it from a key press.
     enum class Type : uint8_t { Bool, Int, Float, Enum, Key };
-    enum class Category : uint8_t { Display, Graphics, Audio, Input, Wheel, Controls, Game, Advanced, Count };
+    enum class Category : uint8_t
+    {
+        Display, Graphics, Audio, Input, Wheel, Controls,
+        Game, Fixes, Mods, Advanced, Count
+    };
     enum class Apply : uint8_t { Live, Restart };
 
     // Values of the enum options (GetInt returns them).
@@ -172,19 +227,64 @@ namespace settings
     // device is hot or can't hold 60).
     constexpr int32_t kFrameRateAuto = 0;
     // Internal resolution: the multiple of 720p it renders at, in half steps
-    // (2: 1x, 3: 1.5x = 1080p, 4: 2x, 6: 3x; only the tokens "1x", "1.5x"...
+    // (2: 1x, 3: 1.5x = 1080p, 4: 2x, 6: 3x; and 1: 0.75x, gpu::
+    // AxisFromSetting; only the tokens "1x", "1.5x"...
     // are saved, so the numbers are free to change); Auto picks it from the
     // screen area the picture covers (see renderer).
     constexpr int32_t kResolutionAuto = 0;
     // Shadow Resolution: the independent scale of the 1600x1600 sun shadow map,
-    // in half steps (2: 1x, 3: 1.5x, 4: 2x).
+    // in half steps (2: 1x, 3: 1.5x, 4: 2x); Auto (the default since v0.2.4,
+    // GitHub #90) is 2x while the scene renders at 2x or more, else 1x
+    // (gpu/shadow_auto.h).
+    constexpr int32_t kShadowResolutionAuto = 0;
+#ifdef SB_GAME_CARBON
+    // NFS: Carbon draws no such map: not offered there, and it stays 1x
+    // (settings.cpp kShadowResolutionHidden).
     constexpr int32_t kShadowResolutionDefault = 2;
+#else
+    constexpr int32_t kShadowResolutionDefault = kShadowResolutionAuto;
+#endif
+    // Shadow Edges (GitHub #90): Smooth weights each sun shadow test across
+    // the map's texels (PCF: gpu/shader_translator.h), Classic tests as the
+    // 360 did; Auto is Classic on a Steam Deck, Smooth everywhere else
+    // (gpu/shadow_auto.h).
+    enum class ShadowEdgesMode : int32_t { Auto = 0, Smooth = 1, Classic = 2 };
+    // Motion Blur: the game's own (1) or none (0).
+    constexpr int32_t kMotionBlurOriginal = 1;
+    constexpr int32_t kMotionBlurOff = 0;
     // Auto: a screen of another shape is filled (video/picture_fit), the HUD
     // kept in a centred 16:9 block: a wider one with a wider view (Hor+), a
     // narrower one (16:10: the Steam Deck, 1280x800 Macs; 3:2, 4:3) with a
     // taller view (Vert+, down to 4:3). Only a screen within 1% of 16:9 keeps
     // the 16:9 frame (video::kTallMinStretch). Widescreen: 16:9 with bars.
     enum class AspectMode : int32_t { Auto = 0, Widescreen = 1 };
+    // Movie Upscaling (video/upscale.h): Original is the Upscaling setting's
+    // pass, as before; Sharper is FSR 1's EASU with a light RCAS where FSR 1
+    // is offered, a clamped Lanczos where it isn't (iPhone, iPad).
+    enum class MovieUpscalingMode : int32_t { Original = 0, Sharper = 1 };
+    // Intro Videos (game/fixes.cpp): which videos play before the title screen.
+    enum class IntroVideos : int32_t
+    {
+        Original = 0, EaLogoOnly = 1, SkipEaHd = 2, SkipAll = 3
+    };
+    // Gamepad Prompts (game/mods.cpp): the original icons, or an HD set
+    // (<user data>/mods/button_packs/<set>).
+    enum class GamepadPrompts : int32_t
+    {
+        Original = 0,
+        Xbox360 = 1,
+        XboxOne = 2,
+        Ps3 = 3,
+        Ps4 = 4,
+        Switch = 5,
+    };
+    // Subtitles (game/fixes.cpp): Auto = stock behavior,
+    // Force On = every movie, Force Off = tutorials only.
+    enum class Subtitles : int32_t { Auto = 0, ForceOn = 1, ForceOff = 2 };
+    // Mirror in Chase Cams (game/fixes.cpp): Shown = the Xbox 360's mirror in
+    // every camera; Hidden = none in the two chase cameras.
+    enum class MirrorInChaseCams : int32_t { Shown = 0, Hidden = 1 };
+    enum class TipsOnLoadscreens : int32_t { Shown = 0, Hidden = 1 };
     // Anisotropy: 1 (off), 2, 4, 8, 16, or one of these.
     constexpr int32_t kAnisotropyAuto = 0;   // 16x on a discrete GPU or an M-series iPad, 4x on other integrated ones
     constexpr int32_t kAnisotropyGame = -1;  // each texture's own setting, as on the 360
@@ -234,6 +334,11 @@ namespace settings
 
     // The option table, in Id order.
     std::span<const Option> Options();
+    // Every option, in the order the settings menu shows a page's rows: Id
+    // order, except that Internal Resolution heads the Graphics page (the
+    // setting players look for first there). The menu's order only: the
+    // file keeps Id order (Save), with the same keys.
+    std::span<const Id> MenuOrder();
     const Option& Info(Id id);
     const Option* Find(std::string_view table, std::string_view key);
     const char* CategoryName(Category category);
@@ -286,8 +391,12 @@ namespace settings
     // The environment variable's name while it overrides this option for
     // this run; nullptr otherwise.
     const char* EnvOverride(Id id);
-    // A Restart option whose stored value differs from the running one.
+    // A Restart option whose stored value differs from the running one, or
+    // one that is on (non-zero) while SetModWaiting holds for it.
     bool RestartPending(Id id);
+    // Mod files for this option changed on disk since start (downloaded, or
+    // an update is waiting): used after a restart (mods/mods.h).
+    void SetModWaiting(Id id, bool waiting);
     // RestartPending for any option the menu shows. Hidden ones don't count:
     // the presenter stores the window's size on every resize, which isn't a
     // reason to ask the player to restart.
@@ -357,6 +466,15 @@ namespace settings
     // (user/version_check.h). "" when the file has none (a new player, or a
     // build from before versions were recorded).
     std::string LastVersion();
+    // Once, after Load and before the launch records its version (GitHub
+    // #90): a file whose last_version is before 0.2.4 and that holds Shadow
+    // Resolution 1x, the default before Auto (a save writes every option, so
+    // the old default reads as a choice), takes Auto, is marked with the
+    // hidden ShadowResolutionVersion 1 and is saved at once. 1.5x and 2x,
+    // files at 0.2.4 or later, files without a version and a marked file
+    // are left as they are, so a 1x chosen since stays 1x. True when it
+    // changed the file's value (logged).
+    bool MigrateShadowResolution();
     // The last Load() found a settings.toml (whether or not it loaded).
     bool FileFound();
     // Main thread, after Load(): records `version` as the one that ran last,
@@ -380,4 +498,10 @@ namespace settings
     // RecordRefreshNotice does; any thread.
     bool RumbleNoteShown();
     bool RecordRumbleNote();
+
+    // The hint for opening the settings (ui/menu_hint.h) was closed, or the
+    // settings were opened: [app] menu_hint in settings.toml. Record sets
+    // it, in memory and in the file, as RecordRefreshNotice does; any thread.
+    bool MenuHintRecorded();
+    bool RecordMenuHint();
 }

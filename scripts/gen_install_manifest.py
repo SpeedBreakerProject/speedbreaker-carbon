@@ -4,7 +4,9 @@ user's disc against (relative path, size, SHA-256 of every file).
     python3 scripts/gen_install_manifest.py game/files
     SB_GAME=carbon python3 scripts/gen_install_manifest.py game-carbon/files
     python3 scripts/gen_install_manifest.py --tsv files.tsv --xex default.xex \
-        --config config/nfsmw-pal-es.toml -o runtime/install/manifest_pal_es.inc
+        --config config/pal-es/nfsmw.toml -o runtime/install/manifest_pal_es.inc
+    python3 scripts/gen_install_manifest.py game/files-pal-de \
+        --config config/pal-de/nfsmw.toml -o runtime/install/manifest_pal_de.inc
 
 SB_GAME (or --game) picks the game: mw (default) writes manifest.inc from
 config/nfsmw.toml's default.xex, carbon writes manifest_carbon.inc from

@@ -83,7 +83,8 @@ namespace timeline
 }
 
 // The game's D3D wait for GPU progress, and its Present (Most Wanted's:
-// sub_82597498 and sub_82593A58; Carbon's aren't hooked yet). Timed in
+// sub_82597498 and sub_82593A58; Carbon's wait: game/carbon/d3d_waits.cpp,
+// its Present isn't hooked). Timed in
 // guest time (the host's on desktop), which stands still while the game is
 // suspended: a wait or a frame across a suspension counts only the time the
 // game ran, as the command processor's frame times do.

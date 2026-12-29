@@ -24,6 +24,11 @@
 #ifdef __APPLE__
 #include <sys/sysctl.h>
 #endif
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+
+#include <cctype>
+#endif
 
 #ifndef _WIN32
 extern char** environ;
@@ -114,6 +119,70 @@ namespace report
                 return v32;
             }
             return value;
+        }
+#endif
+
+#ifdef __ANDROID__
+        // A system property ("ro.product.model"), empty if unset. As a C
+        // string: the NDK's libc++ formats a char array whole, NULs and all.
+        std::string Property(const char* name)
+        {
+            char value[PROP_VALUE_MAX] = {};
+            if (__system_property_get(name, value) <= 0)
+                return {};
+            return Trim(std::string(static_cast<const char*>(value)));
+        }
+
+        bool StartsWithNoCase(const std::string& text, const std::string& prefix)
+        {
+            return text.size() >= prefix.size() && std::equal(prefix.begin(), prefix.end(), text.begin(), [](char a, char b) {
+                return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+            });
+        }
+
+        // "Google Pixel 7 Pro" ("motorola edge 40", not "motorola motorola
+        // edge 40"), from two properties.
+        std::string MakerAndModel(const char* makerProperty, const char* modelProperty)
+        {
+            std::string maker = Property(makerProperty), model = Property(modelProperty);
+            if (maker.empty() || StartsWithNoCase(model, maker))
+                return model;
+            return Trim(maker + " " + model);
+        }
+
+        // Arm's own cores by the part number in /proc/cpuinfo (Linux's
+        // arch/arm64/include/asm/cputype.h): arm64 has no "model name" there.
+        const char* ArmCoreName(unsigned long implementer, unsigned long part)
+        {
+            if (implementer != 0x41)
+                return nullptr;
+            switch (part)
+            {
+            case 0xd03: return "Cortex-A53";
+            case 0xd04: return "Cortex-A35";
+            case 0xd05: return "Cortex-A55";
+            case 0xd07: return "Cortex-A57";
+            case 0xd08: return "Cortex-A72";
+            case 0xd09: return "Cortex-A73";
+            case 0xd0a: return "Cortex-A75";
+            case 0xd0b: return "Cortex-A76";
+            case 0xd0d: return "Cortex-A77";
+            case 0xd41: return "Cortex-A78";
+            case 0xd44: return "Cortex-X1";
+            case 0xd46: return "Cortex-A510";
+            case 0xd47: return "Cortex-A710";
+            case 0xd48: return "Cortex-X2";
+            case 0xd4b: return "Cortex-A78C";
+            case 0xd4c: return "Cortex-X1C";
+            case 0xd4d: return "Cortex-A715";
+            case 0xd4e: return "Cortex-X3";
+            case 0xd80: return "Cortex-A520";
+            case 0xd81: return "Cortex-A720";
+            case 0xd82: return "Cortex-X4";
+            case 0xd85: return "Cortex-X925";
+            case 0xd87: return "Cortex-A725";
+            }
+            return nullptr;
         }
 #endif
 
@@ -247,17 +316,135 @@ namespace report
             }
             return text;
         }
+
+        // GPU resets Windows recorded in the last 14 days (GitHub #57, #99,
+        // #101): Windows Error Reporting's LiveKernelEvent records in the
+        // Application log (event 1001: P1 141 = a GPU engine that stopped
+        // answering and was reset, 117 = one that recovered), each with its
+        // fault bucket once WER has read the dump, which says why: on the
+        // ThinkPad's UHD 620 (2026-11-14) LKD_0x141_Tdr:C_AppFault_IMAGE_
+        // igdkmd64.sys_GEN9CFL_0_PAGEFAULT, a GPU page fault the app caused.
+        // A device loss writes it ten seconds or so after the game has
+        // ended, so the next session's log (and bug report) carries it. The
+        // number and the newest three (UTC time, P1, bucket); nothing else
+        // of the record (its file paths name the user's folders). wevtapi is
+        // looked up, as powrprof above: a Windows without it still starts.
+        std::string GpuResetsText()
+        {
+            HMODULE wevtapi = LoadLibraryExW(L"wevtapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+            if (!wevtapi)
+                return "not read (no wevtapi.dll)";
+            using QueryFn = HANDLE(WINAPI*)(HANDLE, LPCWSTR, LPCWSTR, DWORD);
+            using NextFn = BOOL(WINAPI*)(HANDLE, DWORD, HANDLE*, DWORD, DWORD, DWORD*);
+            using RenderFn = BOOL(WINAPI*)(HANDLE, HANDLE, DWORD, DWORD, PVOID, DWORD*, DWORD*);
+            using CloseFn = BOOL(WINAPI*)(HANDLE);
+            auto query = reinterpret_cast<QueryFn>(GetProcAddress(wevtapi, "EvtQuery"));
+            auto next = reinterpret_cast<NextFn>(GetProcAddress(wevtapi, "EvtNext"));
+            auto render = reinterpret_cast<RenderFn>(GetProcAddress(wevtapi, "EvtRender"));
+            auto close = reinterpret_cast<CloseFn>(GetProcAddress(wevtapi, "EvtClose"));
+            std::string text;
+            if (!query || !next || !render || !close)
+                text = "not read (wevtapi without EvtQuery)";
+            else
+            {
+                constexpr DWORD kChannelPath = 0x1, kReverse = 0x200, kRenderXml = 1;  // EvtQueryChannelPath, EvtQueryReverseDirection, EvtRenderEventXml
+                HANDLE results = query(nullptr, L"Application",
+                    L"*[System[Provider[@Name='Windows Error Reporting'] and (EventID=1001) and TimeCreated[timediff(@SystemTime) <= 1209600000]]]",
+                    kChannelPath | kReverse);
+                if (!results)
+                    text = std::format("not read (EvtQuery error {})", GetLastError());
+                else
+                {
+                    uint32_t resets = 0, read = 0;
+                    std::vector<std::string> newest;
+                    HANDLE events[16];
+                    DWORD returned = 0;
+                    std::wstring xml;
+                    while (read < 400 && next(results, 16, events, 2000, 0, &returned))
+                    {
+                        for (DWORD i = 0; i < returned; i++, read++)
+                        {
+                            DWORD used = 0, props = 0;
+                            xml.assign(4096, L'\0');
+                            if (!render(nullptr, events[i], kRenderXml, DWORD(xml.size() * sizeof(wchar_t)), xml.data(), &used, &props) &&
+                                GetLastError() == ERROR_INSUFFICIENT_BUFFER)
+                            {
+                                xml.assign(used / sizeof(wchar_t) + 1, L'\0');
+                                render(nullptr, events[i], kRenderXml, DWORD(xml.size() * sizeof(wchar_t)), xml.data(), &used, &props);
+                            }
+                            close(events[i]);
+                            const std::string x = Utf8(xml.c_str());
+                            // EventData: bucket, its type, the event's name, the response, the cab, P1...
+                            std::vector<std::string> data;
+                            for (size_t at = x.find("<EventData>"); at != std::string::npos && data.size() < 6;)
+                            {
+                                size_t open = x.find("<Data", at);
+                                if (open == std::string::npos)
+                                    break;
+                                size_t start = x.find('>', open), end = x.find("</Data>", open), empty = x.find("/>", open);
+                                if (start == std::string::npos)
+                                    break;
+                                if (empty != std::string::npos && empty < start)  // <Data/>
+                                {
+                                    data.emplace_back();
+                                    at = empty + 2;
+                                    continue;
+                                }
+                                if (end == std::string::npos)
+                                    break;
+                                data.push_back(x.substr(start + 1, end - start - 1));
+                                at = end + 7;
+                            }
+                            // (The first record of a reset, before WER has read its dump, has no bucket; other
+                            // live kernel events (USB, Wi-Fi...) aren't the GPU's.)
+                            if (data.size() < 6 || data[2] != "LiveKernelEvent" || data[0].empty() || (data[5] != "141" && data[5] != "117"))
+                                continue;
+                            resets++;
+                            if (newest.size() < 3)
+                            {
+                                std::string when;
+                                if (size_t t = x.find("SystemTime='"); t != std::string::npos && t + 31 <= x.size())
+                                    when = x.substr(t + 12, 10) + " " + x.substr(t + 23, 8) + " UTC";
+                                else if (size_t t2 = x.find("SystemTime=\""); t2 != std::string::npos && t2 + 31 <= x.size())
+                                    when = x.substr(t2 + 12, 10) + " " + x.substr(t2 + 23, 8) + " UTC";
+                                // (Only these few characters: a bucket names a driver and a reason.)
+                                std::string bucket = data[0].substr(0, 120);
+                                newest.push_back(std::format("{} {} {}", when, data[5].substr(0, 8), bucket));
+                            }
+                        }
+                    }
+                    close(results);
+                    text = resets ? std::format("{} in the last 14 days; the newest: ", resets) : "none in the last 14 days";
+                    for (size_t i = 0; i < newest.size(); i++)
+                        text += (i ? "; " : "") + newest[i];
+                }
+            }
+            FreeLibrary(wevtapi);
+            return text;
+        }
 #else
         std::string OsText()
         {
             struct utsname u{};
             uname(&u);
-            std::string kernel = std::format("{} {} {}", u.sysname, u.release, u.machine);
+            // As C strings: the NDK's libc++ formats a char array whole, NULs
+            // and all (Android's logs and reports were cut at "OS: Linux,
+            // Linux"); Apple's stops at the NUL.
+            const char *sysname = u.sysname, *release = u.release, *machine = u.machine;
+            std::string kernel = std::format("{} {} {}", sysname, release, machine);
 #if defined(__APPLE__) && TARGET_OS_IOS
             return std::format("{} {} ({}), {}", Sysctl("hw.machine").starts_with("iPad") ? "iPadOS" : "iOS",
                 Sysctl("kern.osproductversion"), Sysctl("kern.osversion"), kernel);
 #elif defined(__APPLE__)
             return std::format("macOS {} ({}), {}", Sysctl("kern.osproductversion"), Sysctl("kern.osversion"), kernel);
+#elif defined(__ANDROID__)
+            // No os-release: the system's own properties, "Android 16 (API 36)".
+            auto property = [](const char* name) {
+                std::string value = Property(name);
+                return value.empty() ? std::string("?") : value;
+            };
+            return std::format("Android {} (API {}), {}", property("ro.build.version.release"), property("ro.build.version.sdk"),
+                kernel);
 #else
             std::string os = OsReleaseName(ReadFile("/etc/os-release"));
             // A distrobox/toolbox container shows the host's root at /run/host:
@@ -276,6 +463,14 @@ namespace report
             return Sysctl("hw.machine");  // e.g. iPad14,6 (hw.model is the board name)
 #elif defined(__APPLE__)
             return Sysctl("hw.model");
+#elif defined(__ANDROID__)
+            // No DMI on a phone: its maker and model as Android names them
+            // ("Google Pixel 7 Pro"), and the device's code name ("cheetah").
+            std::string text = MakerAndModel("ro.product.manufacturer", "ro.product.model");
+            std::string device = Property("ro.product.device");
+            if (!device.empty() && device != Property("ro.product.model"))
+                text = text.empty() ? device : text + " (" + device + ")";
+            return text;
 #else
             std::string vendor = Trim(ReadFile("/sys/class/dmi/id/sys_vendor", 256));
             std::string product = Trim(ReadFile("/sys/class/dmi/id/product_name", 256));
@@ -300,6 +495,64 @@ namespace report
             if (perf > 0 && eff > 0)
                 return std::format("{}, {} performance + {} efficiency cores", model, perf, eff);
             return std::format("{}, {} cores / {} threads", model, SysctlInt("hw.physicalcpu"), logical);
+#elif defined(__ANDROID__)
+            // The chip from the system's properties (Android 12 and later),
+            // else the kernel's Hardware line or the board's name; then the
+            // cores by kind and top clock: "Google GS201, 8 cores: 4x
+            // Cortex-A55 at 1.80 GHz + 2x Cortex-A78 at 2.35 GHz + 2x
+            // Cortex-X1 at 2.85 GHz".
+            std::string soc = MakerAndModel("ro.soc.manufacturer", "ro.soc.model");
+            struct Core
+            {
+                unsigned long implementer = 0, part = 0;
+                long maxKHz = 0;
+                bool operator==(const Core&) const = default;
+            };
+            std::vector<std::pair<int, Core>> cores;  // (processor number, its kind)
+            std::string hardware;
+            std::istringstream in(ReadFile("/proc/cpuinfo", 4 << 20));
+            std::string line;
+            while (std::getline(in, line))
+            {
+                size_t colon = line.find(':');
+                if (colon == std::string::npos)
+                    continue;
+                std::string key = Trim(line.substr(0, colon)), value = Trim(line.substr(colon + 1));
+                if (key == "processor")
+                    cores.push_back({ std::atoi(value.c_str()), Core{} });
+                else if (key == "CPU implementer" && !cores.empty())
+                    cores.back().second.implementer = std::strtoul(value.c_str(), nullptr, 0);
+                else if (key == "CPU part" && !cores.empty())
+                    cores.back().second.part = std::strtoul(value.c_str(), nullptr, 0);
+                else if (key == "Hardware" && hardware.empty())
+                    hardware = value;
+            }
+            if (soc.empty())
+                soc = !hardware.empty() ? hardware : Property("ro.board.platform");
+            if (soc.empty())
+                soc = "unknown SoC";
+            if (cores.empty())
+                return std::format("{}, {} threads", soc, logical);
+            // Kinds in the order first seen (Android numbers the small cores first).
+            std::vector<std::pair<Core, int>> kinds;
+            for (auto& [number, core] : cores)
+            {
+                core.maxKHz = std::atol(ReadFile(std::format("/sys/devices/system/cpu/cpu{}/cpufreq/cpuinfo_max_freq", number).c_str(), 64).c_str());
+                auto kind = std::find_if(kinds.begin(), kinds.end(), [&](const auto& k) { return k.first == core; });
+                if (kind == kinds.end())
+                    kinds.push_back({ core, 1 });
+                else
+                    kind->second++;
+            }
+            std::string layout;
+            for (const auto& [core, count] : kinds)
+            {
+                const char* name = ArmCoreName(core.implementer, core.part);
+                layout += std::format("{}{}x {}{}", layout.empty() ? "" : " + ", count,
+                    name ? std::string(name) : std::format("part {:#x}:{:#x}", core.implementer, core.part),
+                    core.maxKHz > 0 ? std::format(" at {:.2f} GHz", double(core.maxKHz) / 1e6) : std::string());
+            }
+            return std::format("{}, {} cores: {}", soc, cores.size(), layout);
 #else
             std::string info = ReadFile("/proc/cpuinfo", 4 << 20);
             std::string model;
@@ -378,6 +631,13 @@ namespace report
 #endif
             if (!env("NFSMW_LIFELINE_PID").empty())
                 parts.push_back("scripts/steamos/speedbreaker.sh");
+#ifdef __ANDROID__
+            // An Android app (not "desktop"), by its package, which tells the
+            // public beta from the test build: the process name Android gives
+            // the app.
+            std::string package = ReadFile("/proc/self/cmdline", 256).c_str();
+            parts.insert(parts.begin(), package.empty() ? std::string("Android app") : "Android app " + package);
+#endif
             std::string text;
             for (const std::string& p : parts)
                 text += (text.empty() ? "" : "; ") + p;
@@ -451,6 +711,11 @@ namespace report
         text += "RAM: " + MemoryText() + "\n";
 #ifdef _WIN32
         text += "Power: " + PowerText() + "\n";
+        {
+            // (Read once: the log's summary and the reports' are the same.)
+            static const std::string resets = GpuResetsText();
+            text += "GPU resets Windows recorded: " + resets + "\n";
+        }
 #endif
         {
             std::lock_guard lock(s_mutex);

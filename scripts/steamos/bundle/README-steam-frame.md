@@ -15,8 +15,8 @@ It has **no game data**: you need your own disc image of your own Xbox 360
 disc of the game (an `.iso`), and the game installs itself from it on the
 first run. `VERSION` says which release this is.
 
-It runs on the Frame's SteamOS as it is (tested on SteamOS 0.3.0) and needs
-no developer tools. About 60 MB, plus 7.2 GB for the installed game.
+It needs SteamOS 0.5.11 or later and no developer tools. On an older SteamOS
+it says so and doesn't start. About 60 MB, plus 7.2 GB for the installed game.
 
 ## 1. Open the Frame's desktop
 
@@ -43,9 +43,11 @@ To update later, unpack the newer download over the same folder (the same
 command). Your Steam shortcut keeps working, and your saves, settings and the
 installed game are kept (they're elsewhere, below), so no disc image is
 needed. Over v0.1.0, which kept the program at the top of this folder, the
-first start removes that old copy. Settings menu > Advanced > **Check for
-Updates** says whether a newer one is out, with a QR code of the download page
-for your phone. Nothing is checked online unless you press Check for Updates.
+first start removes that old copy. It also deletes the libraries in `lib/`
+that the newer release doesn't have (`SHA256SUMS` lists what it has), and
+nothing else. Settings menu > Advanced > **Check for Updates** says whether a
+newer one is out, with a QR code of the download page for your phone. Nothing
+is checked online unless you press Check for Updates.
 
 ## 3. Add it to Steam
 
@@ -90,6 +92,11 @@ library, it says to use this command instead.)
 - **Frame rate**: in the headset, the VR compositor shares the graphics
   chip, so set **Display > Frame Rate** to **30** for smooth play. The game
   keeps its full speed at 30.
+- **Graphics driver**: `speedbreaker.sh` asks the Frame's graphics driver
+  to draw straight to memory instead of through the chip's tile memory,
+  which is faster for this game (`last-run.log` says so). To leave the
+  driver its own choice, set the shortcut's launch options to
+  `NFSMW_TURNIP_SYSMEM=0 %command%`.
 
 ## Reporting problems
 

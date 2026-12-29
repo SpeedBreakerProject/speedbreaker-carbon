@@ -17,6 +17,8 @@
 #   IOS_BUNDLE_ID       the app's bundle identifier (unique to the team)
 #   IOS_DEVICE          the device to install on (`xcrun devicectl list
 #                       devices`; the only connected one by default)
+#   SB_RELEASE_TAG      v<version> for a release build (make_ipa.sh needs it);
+#                       "" back to a development build
 #   IOS_UNSIGNED=1      an app nobody signed, for make_ipa.sh (an IPA that
 #                       players sideload): no team, no account, no profile;
 #                       in build/ios/xcode-unsigned. IOS_BUNDLE_ID is then
@@ -64,15 +66,35 @@ fi
 # A build folder is one game's (a folder made before SB_GAME existed is Most Wanted's).
 BUILT_GAME=$(sed -n 's/^SB_GAME:STRING=//p' "$BUILD/CMakeCache.txt")
 [ "${BUILT_GAME:-mw}" = "$GAME" ] || { echo "build.sh: $BUILD is SB_GAME=$BUILT_GAME's, not $GAME's" >&2; exit 1; }
+# SB_RELEASE_TAG=v<version>: a release build (the update check's identity
+# for it, NFSMW_BUILD_TAG; make_ipa.sh needs it). Set on every run that names
+# it, so the cached configure follows.
+if [ -n "${SB_RELEASE_TAG+x}" ]; then
+    cmake -S "$ROOT" -B "$BUILD" -DSB_RELEASE_TAG="$SB_RELEASE_TAG" > /dev/null
+fi
 ninja -C "$BUILD" -j"$JOBS"
 
 # The runtime's archive whole (static constructors register things nobody
 # references by name); the rest as the linker needs them. SDL finds
 # vkGetInstanceProcAddr in the app itself with dlsym, so it must survive
 # dead stripping.
+# The PAL-ES recompiled library is optional: it is added below only if built.
+# (A failing [ -f ] inside the array's $( ) would end the script under set -e.)
 LIBS=(
     -force_load "$BUILD/runtime/libSpeedBreaker.a"
-    "$BUILD/recomp/libNfsmwRecompLib.a" "$BUILD/runtime/libXenonUtilsLite.a" "$BUILD/runtime/libo1heap.a"
+    "$BUILD/recomp/libNfsmwRecompLib.a"
+)
+if [ -f "$BUILD/recomp/libNfsmwRecompPalEsLib.a" ]; then
+    LIBS+=("$BUILD/recomp/libNfsmwRecompPalEsLib.a")
+fi
+if [ -f "$BUILD/recomp/libNfsmwRecompPalDeLib.a" ]; then
+    LIBS+=("$BUILD/recomp/libNfsmwRecompPalDeLib.a")
+fi
+if [ -f "$BUILD/recomp/libNfsmwRecompPalUkLib.a" ]; then
+    LIBS+=("$BUILD/recomp/libNfsmwRecompPalUkLib.a")
+fi
+LIBS+=(
+    "$BUILD/runtime/libXenonUtilsLite.a" "$BUILD/runtime/libo1heap.a"
     "$BUILD/runtime/libimgui.a"
     "$PREFIX/lib/libSDL3.a"
     "$PREFIX/lib/libglslang.a" "$PREFIX/lib/libglslang-default-resource-limits.a"
@@ -81,14 +103,10 @@ LIBS=(
     -Wl,-u,_vkGetInstanceProcAddr
     -lc++
 )
-# Most Wanted's PAL (Spanish) release, when the build has it, after the
-# USA's (an if, not $( [ -f ] && echo ): without the file, that substitution
-# fails and set -e ended the script there, silently).
-if [ -f "$BUILD/recomp/libNfsmwRecompPalEsLib.a" ]; then
-    LIBS=("${LIBS[@]:0:3}" "$BUILD/recomp/libNfsmwRecompPalEsLib.a" "${LIBS[@]:3}")
-fi
 for lib in SPIRV MachineIndependent GenericCodeGen OSDependent; do
-    [ -f "$PREFIX/lib/lib$lib.a" ] && LIBS+=("$PREFIX/lib/lib$lib.a")
+    if [ -f "$PREFIX/lib/lib$lib.a" ]; then
+        LIBS+=("$PREFIX/lib/lib$lib.a")
+    fi
 done
 for fw in AVFoundation AudioToolbox CoreAudio CoreBluetooth CoreFoundation CoreGraphics CoreMedia CoreMotion \
           CoreVideo Foundation GameController IOSurface Metal OpenGLES QuartzCore UIKit UniformTypeIdentifiers; do

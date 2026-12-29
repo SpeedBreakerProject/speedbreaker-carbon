@@ -7,11 +7,11 @@
 // last seen, args[12] its time. The device keeps a pointer to the counter
 // the GPU writes at +10768 and the last value issued at +10780 (Most
 // Wanted's +10384 and +10396). Overridden here as in Most Wanted: back the
-// waits off to short sleeps (cpu/gpu_wait_backoff.h, the one back-off of
-// both games, Linux and macOS; without it the game's main thread spun a
-// whole core in every 3D scene, and the Steam Machine's CPU sat at 85 C),
-// park them while the game is suspended, and
-// with NFSMW_LOG_D3D_WAIT=1 say once a second which counter they poll.
+// waits off (d3dwaits::Poll, debug/d3d_waits.cpp: the one back-off of both
+// games; without it the game's main thread spun a whole core in every 3D
+// scene, and the Steam Machine's CPU sat at 85 C), park them while the game
+// is suspended, and with NFSMW_LOG_D3D_WAIT=1 say once a second which
+// counter they poll.
 //
 // sub_826DBBB0 is D3D's wait for a fence (r3 the device, r4 the fence
 // value; Most Wanted's sub_82597498 takes a pointer to it): timed for the
@@ -19,14 +19,22 @@
 // NFSMW_TIMELINE, as debug/timeline.cpp does for Most Wanted. Carbon's
 // Present isn't hooked (its D3D is a newer one), so a Carbon hitch report's
 // "longest frame" and "present" stay 0.
+//
+// sub_826DB208 is D3D's ring update (Most Wanted's sub_82596A20, instruction
+// for instruction; its device's fields lie elsewhere): it stores the ring's
+// write pointer to the command processor's register, and wakes a parked
+// command processor here (cpu/efficiency.h's kCpSync), as
+// gpu/command_processor.cpp does for Most Wanted.
 #include <stdafx.h>
 #include <kernel/function.h>
 #include <cpu/guest_time.h>
-#include <cpu/gpu_wait_backoff.h>
+#include <debug/d3d_waits.h>
 #include <debug/timeline.h>
+#include <gpu/command_processor.h>
 
 extern "C" PPC_FUNC(__imp__sub_826E0088);
 extern "C" PPC_FUNC(__imp__sub_826DBBB0);
+extern "C" PPC_FUNC(__imp__sub_826DB208);
 
 PPC_FUNC(sub_826DBBB0)
 {
@@ -60,6 +68,12 @@ PPC_FUNC(sub_826E0088)
             last = now;
         }
     }
-    gpuwait::BackOff();
+    d3dwaits::Poll(ctx.r3.u32, base);
     __imp__sub_826E0088(ctx, base);
+}
+
+PPC_FUNC(sub_826DB208)
+{
+    __imp__sub_826DB208(ctx, base);
+    gpu::WakeCommandProcessor();
 }

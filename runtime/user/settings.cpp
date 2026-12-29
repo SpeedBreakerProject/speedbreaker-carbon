@@ -2,9 +2,13 @@
 #include "settings.h"
 #include <user/paths.h>
 #include <game/game_info.h>
+#include <user/version_check.h>  // MigrateShadowResolution: last_version against 0.2.4
 #include <game/language.h>  // Settings > Game > Language: the languages
 #ifdef SB_GAME_CARBON
 #include <game/carbon/controller_layout.h>  // Controls > Controller: the pad inputs and the actions
+#else
+#include <game/controller_layout.h>  // Controls > Controller: the pad inputs and the actions
+#include <ui/quit_game.h>  // Main Menu Quit: kOffered
 #endif
 
 #include <algorithm>
@@ -99,12 +103,20 @@ namespace settings
         // the Fullscreen row would change nothing there.
 #if defined(__APPLE__) && TARGET_OS_IOS
         constexpr bool kFullscreenHidden = true;
+#elif defined(__ANDROID__)
+        // An Android app too: SDL's fullscreen window is immersive there (no
+        // status or navigation bar).
+        constexpr bool kFullscreenHidden = true;
 #else
         constexpr bool kFullscreenHidden = false;
 #endif
         // Screen Resolution scales an iOS view (Core Animation scales it up
         // to the screen); elsewhere the window's size is the player's.
+#ifdef __ANDROID__
+        constexpr bool kPresentScaleHidden = true;
+#else
         constexpr bool kPresentScaleHidden = !kFullscreenHidden;
+#endif
 
         // Smooth Motion's description: the screens it draws for (video::HfrOffered).
 #if defined(__APPLE__)
@@ -155,6 +167,28 @@ namespace settings
         constexpr bool kShadowResolutionHidden = false;
 #endif
 
+        // Shadow Edges changes Most Wanted's own pixel shaders (its sun shadow
+        // receivers); none of Carbon's matches, so it isn't offered there.
+        // Motion Blur is in both games: Most Wanted's blur is a term of its
+        // full-screen pass (gpu/renderer.cpp's ShaderOverride) and also shows
+        // while boosting; Carbon's is passes of its own, by speed alone
+        // (game/carbon/motion_blur.cpp).
+#ifdef SB_GAME_CARBON
+        constexpr bool kShadowEdgesHidden = true;
+        constexpr const char* kMotionBlurText = "The game's screen-wide blur at speed. Off removes it and keeps the rest of the picture.";
+#else
+        constexpr bool kShadowEdgesHidden = false;
+        constexpr const char* kMotionBlurText = "The game's screen-wide blur at speed and while boosting. Off removes it and keeps the rest of the picture.";
+#endif
+
+        // Check for Updates at Startup: off in NFS: Carbon, whose releases
+        // say it goes online only when Check for Updates is pressed.
+#ifdef SB_GAME_CARBON
+        constexpr double kUpdateCheckDefault = 0;
+#else
+        constexpr double kUpdateCheckDefault = 1;
+#endif
+
         // HDR Output: on a Mac (EDR, or HDR10) and on Linux, SteamOS and
         // Windows (HDR10, where the system is in HDR: the presenter offers
         // it only on a surface that has an HDR10 format). Not on iOS (the
@@ -191,6 +225,60 @@ namespace settings
             { 400, "400", "400 nits" },
         };
 
+        constexpr EnumEntry kIntroVideosEntries[] = {
+            { int32_t(IntroVideos::Original), "original", "Original videos" },
+            { int32_t(IntroVideos::EaLogoOnly), "ea_logo_only", "Play EA logo only" },
+            { int32_t(IntroVideos::SkipEaHd), "skip_ea_hd", "Skip EA HD bumper" },
+            { int32_t(IntroVideos::SkipAll), "skip_all", "Skip every intro video" },
+        };
+
+        constexpr EnumEntry kGamepadPromptsEntries[] = {
+            { int32_t(GamepadPrompts::Original), "original", "Xbox 360 (Original)" },
+            { int32_t(GamepadPrompts::Xbox360), "xbox_360", "Xbox 360 (HD)" },
+            { int32_t(GamepadPrompts::XboxOne), "xbox_one", "Xbox One™" },
+            { int32_t(GamepadPrompts::Ps3), "ps3", "PlayStation®3" },
+            { int32_t(GamepadPrompts::Ps4), "ps4", "PlayStation®4" },
+            { int32_t(GamepadPrompts::Switch), "switch", "Nintendo Switch™" },
+        };
+
+        // Controls > Controller: every pad input an action can be on
+        // (game/controller_layout.h's Input, its token and label; NFS:
+        // Carbon's are game/carbon/controller_layout.h's).
+        constexpr auto kPadInputEntries = [] {
+            std::array<EnumEntry, game::controller::kInputs> entries{};
+            for (size_t i = 0; i < game::controller::kInputs; i++)
+            {
+                const auto& in = game::controller::kInputTable[i];
+                entries[i] = { int32_t(i), in.token, in.label };
+            }
+            return entries;
+        }();
+
+        // One action's row: hidden (the page draws its own rows), live.
+        constexpr Option PadOption(Id id, const char* key, const char* label, const char* description, const char* env)
+        {
+            const auto& a = game::controller::kActionTable[size_t(id) - size_t(Id::PadGas)];
+            return { .id = id, .category = Category::Controls, .type = Type::Enum, .apply = Apply::Live, .hidden = true,
+                     .table = "controller", .key = key, .label = label, .description = description, .env = env,
+                     .defaultValue = double(int32_t(a.defaultInput)), .entries = kPadInputEntries };
+        }
+
+        constexpr EnumEntry kSubtitlesEntries[] = {
+            { int32_t(Subtitles::Auto), "auto", "Auto" },
+            { int32_t(Subtitles::ForceOn), "force_on", "Force On" },
+            { int32_t(Subtitles::ForceOff), "force_off", "Force Off" },
+        };
+
+        constexpr EnumEntry kMirrorInChaseCamsEntries[] = {
+            { int32_t(MirrorInChaseCams::Shown), "shown", "Shown" },
+            { int32_t(MirrorInChaseCams::Hidden), "hidden", "Hidden" },
+        };
+
+        constexpr EnumEntry kTipsOnLoadscreensEntries[] = {
+            { int32_t(TipsOnLoadscreens::Shown), "shown", "Shown" },
+            { int32_t(TipsOnLoadscreens::Hidden), "hidden", "Hidden" },
+        };
+
         constexpr EnumEntry kAspectEntries[] = {
             { int32_t(AspectMode::Auto), "auto", "Fill Screen" },
             { int32_t(AspectMode::Widescreen), "16:9", "16:9" },
@@ -201,6 +289,7 @@ namespace settings
         // before.
         constexpr EnumEntry kResolutionEntries[] = {
             { kResolutionAuto, "auto", "Auto" },
+            { 1, "0.75x", "0.75x (540p)" },
             { 2, "1x", "1x (720p)" },
             { 3, "1.5x", "1.5x (1080p)" },
             { 4, "2x", "2x (1440p)" },
@@ -208,9 +297,26 @@ namespace settings
         };
 
         constexpr EnumEntry kShadowResolutionEntries[] = {
+            { kShadowResolutionAuto, "auto", "Auto" },
             { 2, "1x", "1x (1600x1600)" },
             { 3, "1.5x", "1.5x (2400x2400)" },
             { 4, "2x", "2x (3200x3200)" },
+        };
+
+        constexpr EnumEntry kMotionBlurEntries[] = {
+            { kMotionBlurOriginal, "original", "Original" },
+            { kMotionBlurOff, "off", "Off" },
+        };
+
+        constexpr EnumEntry kShadowEdgesEntries[] = {
+            { int32_t(ShadowEdgesMode::Auto), "auto", "Auto" },
+            { int32_t(ShadowEdgesMode::Smooth), "smooth", "Smooth" },
+            { int32_t(ShadowEdgesMode::Classic), "classic", "Classic" },
+        };
+
+        constexpr EnumEntry kMovieUpscalingEntries[] = {
+            { int32_t(MovieUpscalingMode::Original), "original", "Original" },
+            { int32_t(MovieUpscalingMode::Sharper), "sharper", "Sharper" },
         };
 
         constexpr EnumEntry kAnisotropyEntries[] = {
@@ -284,29 +390,6 @@ namespace settings
         {
             return KeyOption(id, key, label, "A second key for the same control, or none.", token);
         }
-
-#ifdef SB_GAME_CARBON
-        // Controls > Controller: every pad input an action can be on
-        // (game/carbon/controller_layout.h's Input, its token and label).
-        constexpr auto kPadInputEntries = [] {
-            std::array<EnumEntry, game::controller::kInputs> entries{};
-            for (size_t i = 0; i < game::controller::kInputs; i++)
-            {
-                const auto& in = game::controller::kInputTable[i];
-                entries[i] = { int32_t(i), in.token, in.label };
-            }
-            return entries;
-        }();
-
-        // One action's row: hidden (the page draws its own rows), live.
-        constexpr Option PadOption(Id id, const char* key, const char* label, const char* description, const char* env)
-        {
-            const auto& a = game::controller::kActionTable[size_t(id) - size_t(Id::PadGas)];
-            return { .id = id, .category = Category::Controls, .type = Type::Enum, .apply = Apply::Live, .hidden = true,
-                     .table = "controller", .key = key, .label = label, .description = description, .env = env,
-                     .defaultValue = double(int32_t(a.defaultInput)), .entries = kPadInputEntries };
-        }
-#endif
 
         // A stored or offered value as a key code: kUnknown unless it's a
         // whole number the key table knows (none included).
@@ -403,13 +486,35 @@ namespace settings
               .env = "NFSMW_TEXTURE_MIPS", .defaultValue = 1 },
             { .id = Id::InternalResolution, .category = Category::Graphics, .type = Type::Enum, .apply = Apply::Live,
               .table = "video", .key = "internal_resolution", .label = "Internal Resolution",
-              .description = "Render the 3D scene above the 360's 720p. 1.5x is 1080p, a little over half the pixels of 2x. On a screen of another shape filled by Fill Screen, each step renders that shape: 1x on a Steam Deck is its own 1280x800. " SB_GAME_AUTO_RESOLUTION,
+              .description = "Render the 3D scene above the 360's 720p, or below it: 0.75x is softer and lighter work for a slow GPU. 1.5x is 1080p, a little over half the pixels of 2x. On a screen of another shape filled by Fill Screen, each step renders that shape: 1x on a Steam Deck is its own 1280x800. " SB_GAME_AUTO_RESOLUTION,
               .env = "NFSMW_RESOLUTION", .defaultValue = kResolutionAuto, .entries = kResolutionEntries },
             { .id = Id::ShadowResolution, .category = Category::Graphics, .type = Type::Enum, .apply = Apply::Live,
               .hidden = kShadowResolutionHidden, .forced = kShadowResolutionHidden,
               .table = "video", .key = "shadow_resolution", .label = "Shadow Resolution",
-              .description = "Sharper sun shadows: draw the game's 1600x1600 shadow map at 1.5x or 2x. 1x is as on the Xbox 360. Higher settings use more GPU time and memory.",
+              .description = "Sharper sun shadows: draw the game's 1600x1600 shadow map at 1.5x or 2x. 1x is the 360's map, spread over the whole picture so shadows reach its sides, which makes them a little softer than on the 360. Higher settings use more GPU time and memory. Auto: 2x when Internal Resolution renders at 2x or more (on a Mac, a wider 3600x1600 map instead: as sharp across the picture for less GPU time), otherwise 1x, or a smaller 1200x1200 map on Intel's built-in graphics when Internal Resolution is 0.75x; always 1x on Steam Deck and Steam Frame.",
               .env = "NFSMW_SHADOW_RESOLUTION", .defaultValue = kShadowResolutionDefault, .entries = kShadowResolutionEntries },
+            // Shadow Edges (gpu/shadow_auto.h ShadowEdgesSmooth): the receivers' PCF or the 360's tests, switched live.
+            { .id = Id::ShadowEdges, .category = Category::Graphics, .type = Type::Enum, .apply = Apply::Live,
+              .hidden = kShadowEdgesHidden, .forced = kShadowEdgesHidden,
+              .table = "video", .key = "shadow_edges", .label = "Shadow Edges",
+              .description = "Smooth softens the stair steps along sun shadow edges: each shadow test is blended across the shadow map's texels instead of switching at once. Classic: the edges as the 360 drew them. Smooth costs a little GPU time, and on a Steam Deck the busiest city scenes can then drop an occasional frame. Auto: Classic on a Steam Deck, Smooth everywhere else.",
+              .env = "NFSMW_SHADOW_EDGES", .defaultValue = double(ShadowEdgesMode::Auto), .entries = kShadowEdgesEntries },
+            // Sharper UI (gpu/sharp_ui.h): front-end draws only, above 1x.
+            { .id = Id::SharpUi, .category = Category::Graphics, .type = Type::Bool, .apply = Apply::Live,
+              .table = "video", .key = "sharper_ui", .label = "Sharper UI",
+              .description = "Crisper menu and HUD text and icons above 1x Internal Resolution: the game's small UI art is enlarged with a sharper filter instead of a blur. Layout and colors are unchanged. Off: as before.",
+              .env = "NFSMW_SHARP_UI", .defaultValue = 1 },
+            // Movie Upscaling (video/upscale.h MoviePass): while a movie plays at 1x or below.
+            { .id = Id::MovieUpscaling, .category = Category::Graphics, .type = Type::Enum, .apply = Apply::Live,
+              .table = "video", .key = "movie_upscaling", .label = "Movie Upscaling",
+              .description = kFsr1Offered
+                  ? "How the game's 720p movies are enlarged. Sharper: a sharper filter where the movie is drawn into a higher Internal Resolution, FSR 1's edge-aware upscale where it reaches the screen at 1x or below, for cleaner edges and text. Original: as before."
+                  : "How the game's 720p movies are enlarged. Sharper: a sharper filter where the movie is drawn into a higher Internal Resolution, a Lanczos filter where it reaches the screen at 1x or below. Original: as before.",
+              .env = "NFSMW_MOVIE_UPSCALE", .defaultValue = double(MovieUpscalingMode::Sharper), .entries = kMovieUpscalingEntries },
+            { .id = Id::MotionBlur, .category = Category::Graphics, .type = Type::Enum, .apply = Apply::Live,
+              .table = "video", .key = "motion_blur", .label = "Motion Blur",
+              .description = kMotionBlurText,
+              .env = "NFSMW_MOTION_BLUR", .defaultValue = kMotionBlurOriginal, .entries = kMotionBlurEntries },
             { .id = Id::WindowWidth, .category = Category::Display, .type = Type::Int, .apply = Apply::Restart, .hidden = true,
               .table = "video", .key = "window_width", .label = "Window Width",
               .description = "The window's width when the game starts.",
@@ -418,6 +523,12 @@ namespace settings
               .table = "video", .key = "window_height", .label = "Window Height",
               .description = "The window's height when the game starts.",
               .env = "NFSMW_WINDOW", .envField = 2, .defaultValue = 720, .min = 200, .max = 16384, .step = 1, .unit = "px" },
+#ifndef SB_GAME_CARBON
+            { .id = Id::ShadowResolutionVersion, .category = Category::Graphics, .type = Type::Int, .apply = Apply::Live, .hidden = true,
+              .table = "video", .key = "shadow_resolution_version", .label = "Shadow Resolution Version",
+              .description = "1 once a Shadow Resolution of 1x from before v0.2.4 (then the default) became Auto; 0 otherwise.",
+              .env = "NFSMW_SHADOW_RESOLUTION_VERSION", .defaultValue = 0, .min = 0, .max = 1, .step = 1 },
+#endif
             // Audio
             { .id = Id::MasterVolume, .category = Category::Audio, .type = Type::Int, .apply = Apply::Live,
               .table = "audio", .key = "master_volume", .label = "Master Volume",
@@ -431,6 +542,14 @@ namespace settings
               .table = "audio", .key = "mute_in_background", .label = "Mute in Background",
               .description = "Silence the game while its window isn't focused.",
               .env = "NFSMW_MUTE_UNFOCUSED", .defaultValue = 0 },
+            // GitHub issue #91 (apu/speaker_layout.h). Off by default: on it
+            // changes what a 7.1 output plays, which nobody asked for unless
+            // they turn it on; off, every output gets the 5.1 as before.
+            { .id = Id::Speakers71, .category = Category::Audio, .type = Type::Bool, .apply = Apply::Live,
+              .table = "audio", .key = "speakers_71", .label = "7.1 Speakers",
+              .description = "The game's sound is 5.1, so on 7.1 speakers one surround pair stays silent. On: the two "
+                             "surround channels play on both pairs, a little quieter each. Only 7.1 outputs change.",
+              .env = "NFSMW_SPEAKERS_71", .defaultValue = 0 },
             // Input
             { .id = Id::StickDeadzone, .category = Category::Input, .type = Type::Float, .apply = Apply::Live,
               .table = "input", .key = "stick_deadzone", .label = "Stick Deadzone",
@@ -575,6 +694,102 @@ namespace settings
             PadOption(Id::PadPadLeft, "world_map", "World Map", "The world map.", "NFSMW_PAD_WORLD_MAP"),
             PadOption(Id::PadPadRight, "sms", "SMS", "Your text messages.", "NFSMW_PAD_SMS"),
             PadOption(Id::PadPadDown, "pad_down", "Unused (D-pad Down)", "The game's controls screen calls it Unused. Moving it frees D-pad Down for another action.", "NFSMW_PAD_PAD_DOWN"),
+            // Fixes (game/carbon/xbox_live.cpp)
+            { .id = Id::HideXboxLiveEntry, .category = Category::Fixes, .type = Type::Bool, .apply = Apply::Live,
+              .table = "fixes", .key = "hide_xbox_live_entry", .label = "Hide Xbox Live Entries",
+              .description = "Hides the menu entries and buttons that need Xbox Live, which isn't available here: the online matches and race types, the leaderboards and online statistics, the marketplace, photo upload, and Xbox Live in Options.",
+              .env = "NFSMW_FIX_XBOX_LIVE", .defaultValue = 0 },
+#else
+            // Controls > Controller (game/controller_layout.h; the page's rows).
+            PadOption(Id::PadGas, "accelerate", "Accelerate", "The gas. On a trigger or a stick it goes by how far; on a button, all or nothing.", "NFSMW_PAD_ACCELERATE"),
+            PadOption(Id::PadBrake, "brake", "Brake / Reverse", "Brake, and reverse from a stop. On a trigger or a stick it goes by how far; on a button, all or nothing.", "NFSMW_PAD_BRAKE"),
+            PadOption(Id::PadEbrake, "ebrake", "E-Brake", "The handbrake.", "NFSMW_PAD_EBRAKE"),
+            PadOption(Id::PadNitrous, "nitrous", "Nitrous", "Nitrous boost, while held.", "NFSMW_PAD_NITROUS"),
+            PadOption(Id::PadSpeedbreaker, "speedbreaker", "Speedbreaker", "Slows time for a moment.", "NFSMW_PAD_SPEEDBREAKER"),
+            PadOption(Id::PadShiftUp, "shift_up", "Shift Up", "A gear up (manual transmission).", "NFSMW_PAD_SHIFT_UP"),
+            PadOption(Id::PadShiftDown, "shift_down", "Shift Down", "A gear down (manual transmission).", "NFSMW_PAD_SHIFT_DOWN"),
+            PadOption(Id::PadCamera, "camera", "Change Camera", "The next camera view.", "NFSMW_PAD_CAMERA"),
+            PadOption(Id::PadLookBack, "look_back", "Look Back", "Looks behind the car while held.", "NFSMW_PAD_LOOK_BACK"),
+            PadOption(Id::PadLookBack2, "look_back_2", "Look Back (2nd Button)", "Look Back on a second button, as the game has it.", "NFSMW_PAD_LOOK_BACK_2"),
+            PadOption(Id::PadReset, "reset_car", "Reset Car", "Puts the car back on the road.", "NFSMW_PAD_RESET_CAR"),
+            PadOption(Id::PadEngage, "engage", "Enter Shop / Engage Event", "Enters the shop or starts the event at hand; in a race, the standings.", "NFSMW_PAD_ENGAGE"),
+            PadOption(Id::PadWorldMap, "world_map", "World Map", "The world map.", "NFSMW_PAD_WORLD_MAP"),
+            PadOption(Id::PadSms, "sms", "SMS System", "Your text messages.", "NFSMW_PAD_SMS"),
+            PadOption(Id::PadBlacklist, "blacklist", "Blacklist", "The Blacklist.", "NFSMW_PAD_BLACKLIST"),
+            // Fixes
+            { .id = Id::FixTimebug, .category = Category::Fixes, .type = Type::Bool, .apply = Apply::Restart,
+              .table = "fixes", .key = "fix_timebug", .label = "Fix Timebug",
+              .description = "The original gameplay timer drifts as its clock loses floating-point precision over time. After 5 hours of gameplay, it runs about 5% faster; after 9 hours, it runs about 6% slower.",
+              .env = "NFSMW_FIX_TIMEBUG", .defaultValue = 0 },
+            { .id = Id::FixStuckWeather, .category = Category::Fixes, .type = Type::Bool, .apply = Apply::Live,
+              .table = "fixes", .key = "fix_stuck_weather", .label = "Fix Stuck Weather",
+              .description = "The original game lets cutscenes (NIS) override the weather and rarely clears it, so it becomes stuck until you restart the whole game. The bugfix clears it on safehouse visits.",
+              .env = "NFSMW_FIX_STUCK_WEATHER", .defaultValue = 0 },
+            { .id = Id::FixBustedScenes, .category = Category::Fixes, .type = Type::Bool, .apply = Apply::Live,
+              .table = "fixes", .key = "fix_busted_scenes", .label = "Fix Busted Scenes",
+              .description = "The original game plays the busted scenes (NIS) of heat levels 4+ instead of the ones intended for heat levels 2 and 3 due to a missing break in a switch case.",
+              .env = "NFSMW_FIX_BUSTED_SCENES", .defaultValue = 0 },
+            { .id = Id::FixLeaderboardRefresh, .category = Category::Fixes, .type = Type::Bool, .apply = Apply::Live,
+              .table = "fixes", .key = "fix_leaderboard_refresh", .label = "Fix Leaderboard Refresh",
+              .description = "The race leaderboard switches between names and gaps twice as fast on 60 FPS compared to 30 FPS. The bugfix makes it switch every 3.1 seconds, like on 30 FPS, regardless of framerate.",
+              .env = "NFSMW_FIX_LEADERBOARD", .defaultValue = 0 },
+            { .id = Id::FixCopSpoilerDamage, .category = Category::Fixes, .type = Type::Bool, .apply = Apply::Restart,
+              .table = "fixes", .key = "fix_cop_spoiler_damage", .label = "Fix Cop Spoiler Damage",
+              .description = "The original game never shows damage on the spoilers of the Sgt. Cross Corvette and the unmarked cop Corvettes due to the spoiler missing from the car damage zone map.",
+              .env = "NFSMW_FIX_COP_SPOILER", .defaultValue = 0 },
+            { .id = Id::FixPursuitCrashes, .category = Category::Fixes, .type = Type::Bool, .apply = Apply::Live,
+              .table = "fixes", .key = "fix_pursuit_crashes", .label = "Fix Pursuit Crashes",
+              .description = "The original game can crash in pursuit due to roadblock calling a cop car destroyed after its request, and a listener loop running past the end of its list when a pursuit HUD part leaves it mid-loop.",
+              .env = "NFSMW_FIX_PURSUIT_CRASHES", .defaultValue = 0 },
+            { .id = Id::IntroVideos, .category = Category::Fixes, .type = Type::Enum, .apply = Apply::Restart,
+              .table = "fixes", .key = "intro_videos", .label = "Intro Videos",
+              .description = "Choose which intro videos to play on start.",
+              .env = "NFSMW_FIX_INTRO_VIDEOS", .defaultValue = double(int32_t(IntroVideos::Original)), .entries = kIntroVideosEntries },
+            { .id = Id::InGameTraxSkip, .category = Category::Fixes, .type = Type::Bool, .apply = Apply::Live,
+              .table = "fixes", .key = "in_game_trax_skip", .label = "Skip EA Trax™ In-Game",
+              .description = "The game lets you skip a song only in the menus. On: in a race, D-pad Up skips to the next song, and the race standings move from D-pad Up to D-pad Down. Free roam is unchanged.",
+              .env = "NFSMW_FIX_TRAX_SKIP", .defaultValue = 0 },
+            { .id = Id::PercentComplete1Lap, .category = Category::Fixes, .type = Type::Bool, .apply = Apply::Live,
+              .table = "fixes", .key = "percent_complete_1_lap_races", .label = "Percent Complete in 1-Lap Races",
+              .description = "A one-lap circuit race shows LAP 1/1 all the way round. On: the COMPLETE % meter the game shows in Sprint races instead. Races of two or more laps keep the lap counter.",
+              .env = "NFSMW_FIX_RACE_PROGRESS", .defaultValue = 0 },
+            { .id = Id::MainMenuQuit, .category = Category::Fixes, .type = Type::Bool, .apply = Apply::Restart, .hidden = !ui::quit::kOffered,
+              .table = "fixes", .key = "main_menu_quit", .label = "Main Menu Quit",
+              .description = "The original in-game UI doesn't let you quit. The fix lets you quit by pressing the B button on the top-level main menu, like the Q key does in the PC version. Hidden and disabled on iPhone / iPad.",
+              .env = "NFSMW_FIX_MAIN_MENU_QUIT", .defaultValue = 0 },
+            { .id = Id::HideXboxLiveEntry, .category = Category::Fixes, .type = Type::Bool, .apply = Apply::Live,
+              .table = "fixes", .key = "hide_xbox_live_entry", .label = "Hide Xbox Live Entry",
+              .description = "Online multiplayer is no longer usable, so you may choose to hide the corresponding menu entry.",
+              .env = "NFSMW_FIX_XBOX_LIVE", .defaultValue = 0 },
+            { .id = Id::HideEsrbDisclaimer, .category = Category::Fixes, .type = Type::Bool, .apply = Apply::Live,
+              .table = "fixes", .key = "hide_esrb_disclaimer", .label = "Hide ESRB Disclaimer",
+              .description = "Online play notice on the splash screen. USA release only; already hidden on other releases.",
+              .env = "NFSMW_FIX_ESRB", .defaultValue = 0 },
+            { .id = Id::MirrorInChaseCams, .category = Category::Fixes, .type = Type::Enum, .apply = Apply::Live,
+              .table = "fixes", .key = "mirror_in_chase_cams", .label = "Mirror in Chase Cams",
+              .description = "Shown: the rear-view mirror in every camera, as on the Xbox 360. Hidden: no mirror in the two chase cameras; the bumper and hood cameras keep it.",
+              .env = "NFSMW_FIX_MIRROR_CHASE_CAMS", .defaultValue = double(int32_t(MirrorInChaseCams::Shown)), .entries = kMirrorInChaseCamsEntries },
+            { .id = Id::TipsOnLoadscreens, .category = Category::Fixes, .type = Type::Enum, .apply = Apply::Live,
+              .table = "fixes", .key = "tips_on_loadscreens", .label = "Tips on Loading Screens",
+              .description = "Loading screens may show a game tip or the gamepad layout. Useful on a real console but can be a nuisance here, since they usually pass by too fast to read. You may choose to hide them.",
+              .env = "NFSMW_FIX_LOADING_TIPS", .defaultValue = double(int32_t(TipsOnLoadscreens::Shown)), .entries = kTipsOnLoadscreensEntries },
+            { .id = Id::Subtitles, .category = Category::Fixes, .type = Type::Enum, .apply = Apply::Live,
+              .table = "fixes", .key = "subtitles", .label = "Subtitles",
+              .description = "The game automatically shows story movie subtitles only when the game locale differs from the voiceover language. You can choose to force them on or off regardless. No story movie subtitles exist for French, Italian, German and Spanish locales, so no option will show them.",
+              .env = "NFSMW_FIX_SUBTITLES", .defaultValue = double(int32_t(Subtitles::Auto)), .entries = kSubtitlesEntries },
+            // Mods
+            { .id = Id::GamepadPrompts, .category = Category::Mods, .type = Type::Enum,
+              .apply = Apply::Restart, .table = "mods", .key = "gamepad_prompts",
+              .label = "Gamepad Prompts",
+              .description = "HD button icons: a redrawn Xbox 360 set, Xbox One, PlayStation 3 and 4, Nintendo Switch.",
+              .env = "NFSMW_MOD_GAMEPAD_PROMPTS",
+              .defaultValue = double(int32_t(GamepadPrompts::Original)),
+              .entries = kGamepadPromptsEntries },
+            { .id = Id::HdHudMod, .category = Category::Mods, .type = Type::Bool,
+              .apply = Apply::Restart, .table = "mods", .key = "hd_hud_mod",
+              .label = "HD HUD Mod",
+              .description = "Sharper HUD, menu and font textures, redrawn at up to 4K. Uses up to 50 MB of memory.",
+              .env = "NFSMW_MOD_HD_HUD", .defaultValue = 0 },
 #endif
             // Advanced
             { .id = Id::AsyncShaders, .category = Category::Advanced, .type = Type::Bool, .apply = Apply::Live,
@@ -585,11 +800,37 @@ namespace settings
               .table = "advanced", .key = "performance_overlay", .label = "Performance Overlay",
               .description = "Show the frame rate and frame time in a corner of the screen.",
               .env = "NFSMW_PERF_OVERLAY", .defaultValue = 0 },
+            { .id = Id::UpdateCheck, .category = Category::Advanced, .type = Type::Bool, .apply = Apply::Live,
+              .table = "advanced", .key = "check_for_updates_at_startup", .label = "Check for Updates at Startup",
+              .description = "Ask GitHub once at each launch whether a newer " SB_APP_NAME " is out. Only the question goes out: nothing about you or this device. Off: only Check for Updates asks.",
+              .env = "NFSMW_UPDATE_CHECK", .defaultValue = kUpdateCheckDefault },
             // Game
             { .id = Id::GameLanguage, .category = Category::Game, .type = Type::Enum, .apply = Apply::Restart, .hidden = kLanguageHidden,
               .table = "game", .key = "language", .label = "Language",
               .description = "The language of the game's menus and race text: English (the USA disc's), or French, German, Italian, Spanish, Dutch, Swedish, Danish, Polish or Finnish, from the same disc's files. The movies and the speech stay in English, as the disc has them. The European (PAL) Spanish disc has Spanish movies and speech, and starts in Spanish; another language there keeps them in Spanish.",
               .env = "NFSMW_LANGUAGE", .defaultValue = double(game::language::kEnglish), .entries = kLanguageEntries },
+#ifndef SB_GAME_CARBON  // Most Wanted's own: its flag, its AI
+            // Black Edition (GitHub #100): the game's own flag, set once
+            // before any of its code runs (game/black_edition.h), so a change
+            // waits for the next launch.
+            { .id = Id::BlackEdition, .category = Category::Game, .type = Type::Bool, .apply = Apply::Restart,
+              .table = "game", .key = "black_edition", .label = "Black Edition",
+              .description = "The Black Edition's extra content, which the original disc already holds: ten more bonus cars, a circuit and two sprints in Quick Race, and the Black Edition Challenge in the Challenge Series. A save made with it on still loads with it off; that content is hidden again.",
+              .env = "NFSMW_BLACK_EDITION", .defaultValue = 0 },
+            // The AI's catch-up (game/catch_up.cpp): the rubber band. The game
+            // picks a weight from { 0, 0.5, 1 } for each opponent, and the
+            // weight says how far along the blend between two curve sets that
+            // opponent sits, lifting a car that falls behind and holding back
+            // one that leads; this keeps the middle row and scales the
+            // deviations from it. Two choices: 100%, the game as it is, and
+            // 50%, the catch-up the race applies at half (a file or the
+            // environment may still hold anything from 0.5 to 1: 0 is in the
+            // formula but is not offered, and was never raced).
+            { .id = Id::CatchUp, .category = Category::Game, .type = Type::Float, .apply = Apply::Live,
+              .table = "game", .key = "catch_up", .label = "Catch Up",
+              .description = "How much the AI catches up. 100% is the game's own; 50% weakens it.",
+              .env = "NFSMW_CATCHUP", .defaultValue = 1.0, .min = 0.5, .max = 1.0, .step = 0.5, .unit = "%" },
+#endif
         };
         static_assert(std::size(kOptions) == kCount, "one row per settings::Id");
 
@@ -630,12 +871,42 @@ namespace settings
         }
         static_assert(TableIsConsistent());
 
+        // MenuOrder(): these head their page, in this order; every other
+        // row keeps its place in Id order.
+        constexpr Id kPageFirst[] = { Id::InternalResolution };
+
+        consteval std::array<Id, kCount> MakeMenuOrder()
+        {
+            std::array<Id, kCount> order{};
+            bool placed[kCount]{};
+            size_t n = 0;
+            for (size_t i = 0; i < kCount; i++)
+            {
+                // At a page's first row in Id order, the rows that head the
+                // page go first.
+                for (Id first : kPageFirst)
+                    if (!placed[size_t(first)] && kOptions[size_t(first)].category == kOptions[i].category)
+                    {
+                        order[n++] = first;
+                        placed[size_t(first)] = true;
+                    }
+                if (!placed[i])
+                {
+                    order[n++] = Id(i);
+                    placed[i] = true;
+                }
+            }
+            return order;
+        }
+        constexpr std::array<Id, kCount> kMenuOrder = MakeMenuOrder();
+
         // Writers (Set, Load, the first early read) hold s_mutex; the values
         // themselves are atomics, so readers never lock.
         std::mutex s_mutex;
         std::atomic<double> s_stored[kCount]{};    // what settings.toml holds / the menu set
         std::atomic<double> s_envValue[kCount]{};  // this run's environment override
         std::atomic<bool> s_envSet[kCount]{};
+        std::atomic<bool> s_modWaiting[kCount]{};  // set by SetModWaiting
         double s_baseline[kCount]{};               // stored values as last loaded or saved (Dirty)
         std::atomic<double> s_deviceDefault[kCount]{};  // SetDeviceDefault's, where s_hasDeviceDefault
         std::atomic<bool> s_hasDeviceDefault[kCount]{};
@@ -689,6 +960,11 @@ namespace settings
         constexpr const char* kRumbleNoteKey = "xbox_usb_rumble_note";
         std::atomic<bool> s_rumbleNoteShown{ false };
 
+        // menu_hint: the hint for opening the settings (ui/menu_hint.h) was
+        // closed, or the settings were opened: it isn't shown (again).
+        constexpr const char* kMenuHintKey = "menu_hint";
+        std::atomic<bool> s_menuHintRecorded{ false };
+
         std::vector<int> ParseRates(std::string_view text)
         {
             std::vector<int> out;
@@ -724,9 +1000,13 @@ namespace settings
             if (s_rumbleNoteShown.load(std::memory_order_relaxed))
                 rumble = std::format("# The \"no rumble over USB\" note for an Xbox controller on a Mac was closed: it isn't shown again.\n"
                     "{} = true\n", kRumbleNoteKey);
-            if (version.empty() && rates.empty() && rumble.empty())
+            std::string hint;
+            if (s_menuHintRecorded.load(std::memory_order_relaxed))
+                hint = std::format("# The hint for opening the settings was closed, or the settings were opened: it isn't shown again.\n"
+                    "{} = true\n", kMenuHintKey);
+            if (version.empty() && rates.empty() && rumble.empty() && hint.empty())
                 return "";
-            return std::format("\n[{}]\n{}{}{}", kAppTable, version, rates, rumble);
+            return std::format("\n[{}]\n{}{}{}{}", kAppTable, version, rates, rumble, hint);
         }
 
         // `text` (a settings.toml) without its [app] table: from a line that
@@ -1383,6 +1663,11 @@ namespace settings
         return kOptions;
     }
 
+    std::span<const Id> MenuOrder()
+    {
+        return kMenuOrder;
+    }
+
     const Option& Info(Id id)
     {
         return kOptions[size_t(id)];
@@ -1407,6 +1692,8 @@ namespace settings
         case Category::Controls: return "Controls";
         case Category::Wheel: return "Wheel";
         case Category::Game: return "Game";
+        case Category::Fixes: return "Fixes";
+        case Category::Mods: return "Mods";
         case Category::Advanced: return "Advanced";
         default: return "";
         }
@@ -1482,8 +1769,21 @@ namespace settings
     {
         size_t i = size_t(id);
         EnsureInit("a restart was checked");
-        return kOptions[i].apply == Apply::Restart && !s_envSet[i].load(std::memory_order_relaxed) &&
-            s_stored[i].load(std::memory_order_relaxed) != detail::g_effective[i].load(std::memory_order_relaxed);
+        const bool env = s_envSet[i].load(std::memory_order_relaxed);
+        const double stored = s_stored[i].load(std::memory_order_relaxed);
+        if (kOptions[i].apply != Apply::Restart)
+            return false;
+        if (!env && stored != detail::g_effective[i].load(std::memory_order_relaxed))
+            return true;
+        // On (the value for this run under an override) with mod files waiting.
+        const double on =
+            env ? detail::g_effective[i].load(std::memory_order_relaxed) : stored;
+        return s_modWaiting[i].load(std::memory_order_relaxed) && on != 0;
+    }
+
+    void SetModWaiting(Id id, bool waiting)
+    {
+        s_modWaiting[size_t(id)].store(waiting, std::memory_order_relaxed);
     }
 
     bool AnyRestartPending()
@@ -1651,7 +1951,7 @@ namespace settings
         std::array<std::optional<double>, kCount> fileValues;
         std::string text, readError, lastError, lastVersion;
         std::vector<int> notices;
-        bool rumbleNote = false;
+        bool rumbleNote = false, menuHint = false;
         size_t fromFile = 0;
         ReadStatus status = ReadFile(path, text, readError);
         if (status == ReadStatus::Missing)
@@ -1729,6 +2029,15 @@ namespace settings
                                 NodeText(node).c_str());
                         continue;
                     }
+                    if (tableKey.str() == kAppTable && key.str() == kMenuHintKey)
+                    {
+                        if (auto v = node.as_boolean())
+                            menuHint = v->get();
+                        else
+                            fprintf(stderr, "[settings] %s: %s = %s isn't true or false; ignored\n", path.filename().string().c_str(), name.c_str(),
+                                NodeText(node).c_str());
+                        continue;
+                    }
                     if (tableKey.str() == kAppTable && key.str() == kLastVersionKey)
                     {
                         if (auto v = node.as_string())
@@ -1775,6 +2084,7 @@ namespace settings
             LastVersionText() = lastVersion;
             RefreshNoticesList() = notices;
             s_rumbleNoteShown.store(rumbleNote, std::memory_order_relaxed);
+            s_menuHintRecorded.store(menuHint, std::memory_order_relaxed);
             s_fileFound = status != ReadStatus::Missing;
             s_fileLoaded = status == ReadStatus::Ok && lastError.empty();
             detail::g_generation.fetch_add(1, std::memory_order_release);
@@ -1838,6 +2148,27 @@ namespace settings
     {
         std::lock_guard lock(s_mutex);
         return LastVersionText();
+    }
+
+    bool MigrateShadowResolution()
+    {
+#ifdef SB_GAME_CARBON
+        return false;  // Most Wanted's versions, and a row Carbon doesn't offer
+#else
+        const std::string last = LastVersion();
+        if (last.empty() || version::Compare(last, "0.2.4") >= 0 || GetStoredValue(Id::ShadowResolutionVersion) >= 1 ||
+            GetStoredValue(Id::ShadowResolution) != 2)
+            return false;
+        Set(Id::ShadowResolution, kShadowResolutionAuto);
+        Set(Id::ShadowResolutionVersion, 1);
+        // At once: the launch records its version next, and a run that ended
+        // before its own save would leave the 1x in a file that no longer
+        // reads as one from before 0.2.4.
+        const bool saved = Save();
+        fprintf(stderr, "[settings] Shadow Resolution 1x from v%s (the default before v0.2.4) is now Auto, once%s\n", last.c_str(),
+            saved ? "" : ": not saved, so it may be asked again");
+        return true;
+#endif
     }
 
     bool FileFound()
@@ -1985,6 +2316,53 @@ namespace settings
         if (std::string failed = WriteAtomically(path, WithoutAppTable(text) + AppTable(lastVersion, notices)); !failed.empty())
         {
             fprintf(stderr, "[settings] the rumble note isn't recorded: %s\n", failed.c_str());
+            return false;
+        }
+        std::lock_guard lock(s_mutex);
+        s_fileFound = s_fileLoaded = true;
+        if (LoadedPath().empty())
+            LoadedPath() = path;
+        return true;
+    }
+
+    bool MenuHintRecorded()
+    {
+        return s_menuHintRecorded.load(std::memory_order_relaxed);
+    }
+
+    bool RecordMenuHint()
+    {
+        std::lock_guard saveLock(s_saveMutex);
+        std::filesystem::path path;
+        std::string lastVersion;
+        std::vector<int> notices;
+        {
+            std::lock_guard lock(s_mutex);
+            if (s_menuHintRecorded.exchange(true, std::memory_order_relaxed))
+                return true;  // this run doesn't show it again, saved or not
+            if (s_fileFound && !s_fileLoaded)
+            {
+                fprintf(stderr, "[settings] the menu hint isn't recorded: settings.toml didn't load\n");
+                return false;
+            }
+            path = LoadedPath().empty() ? DefaultPath() : LoadedPath();
+            lastVersion = LastVersionText();
+            notices = RefreshNoticesList();
+        }
+        // Only the [app] table changes, as for RecordVersion.
+        std::string text, error;
+        ReadStatus status = ReadFile(path, text, error);
+        if (status == ReadStatus::Failed)
+        {
+            fprintf(stderr, "[settings] the menu hint isn't recorded: can't read %s: %s\n", path.string().c_str(), error.c_str());
+            return false;
+        }
+        if (status == ReadStatus::Missing)
+            text = "# SpeedBreaker settings. The settings menu writes every option here when one\n"
+                   "# changes; until then each one keeps its default.\n";
+        if (std::string failed = WriteAtomically(path, WithoutAppTable(text) + AppTable(lastVersion, notices)); !failed.empty())
+        {
+            fprintf(stderr, "[settings] the menu hint isn't recorded: %s\n", failed.c_str());
             return false;
         }
         std::lock_guard lock(s_mutex);

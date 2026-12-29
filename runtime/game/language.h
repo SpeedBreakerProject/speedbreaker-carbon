@@ -27,8 +27,10 @@
 // language (English included), and a language whose movies or speech the
 // disc lacks, with no English ones to fall back to, gets the disc's own
 // (Spanish): its movie name's language and its speech record are redirected
-// (Files::movieRedirect, speechRedirect). None of this applies to the USA
-// disc, which always has English's.
+// (Files::movieRedirect, speechRedirect). The European (PAL, German) disc's
+// executable is taken the same way, with German (2) as the disc's own
+// language (DiscLanguage): its boot passes 2, and its disc holds German
+// movies and speech (copspeech_ge). None of this applies to the USA disc, which always has English's.
 // Files says what the installed files have for a language (the text pack
 // and the speech bank in NFS/ZDIR.BIN, its movies in Movies/), and Note /
 // LogLine say it in words. Measured with the USA disc's files in Spanish and
@@ -41,6 +43,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace game::language
@@ -76,7 +79,18 @@ namespace game::language
         { 13, "finnish", "Finnish", "FINNISH", "en" },
     };
     constexpr int32_t kEnglish = 0;
+    constexpr int32_t kGerman = 2;   // the European (PAL, German) disc's own
     constexpr int32_t kSpanish = 4;  // the European (PAL, Spanish) disc's own: its boot passes 4
+
+    // The language a release's disc is made for, by its manifest region id
+    // (install/manifest.h): the Language row's default for that disc
+    // (main.cpp). -1 for the USA disc, whose default stays English. The UK
+    // disc's executable boots in English (`li r3, 0` at its boot's call) and
+    // the disc holds English PAL movies.
+    constexpr int32_t DiscLanguage(std::string_view region)
+    {
+        return region == "pal-es" ? kSpanish : region == "pal-de" ? kGerman : region == "pal-uk" ? kEnglish : -1;
+    }
 
     constexpr const Language* Find(int32_t id)
     {
@@ -109,8 +123,8 @@ namespace game::language
         return lr == kBootCall && chosen != kEnglish ? chosen : r3;
     }
 
-    // The same for the running release: the PAL (Spanish) executable boots in
-    // Spanish, so there the chosen language applies whichever it is.
+    // The same for the running release: a PAL executable boots in its disc's
+    // language, so there the chosen language applies whichever it is.
     constexpr int32_t BootLanguageFor(uint32_t lr, int32_t r3, int32_t chosen, bool palBuild)
     {
         return palBuild ? (lr == kBootCall ? chosen : r3) : BootLanguage(lr, r3, chosen);
@@ -156,6 +170,81 @@ namespace game::language
         return false;
     }
 
+    // The code points of UTF-8 text.
+    inline std::vector<uint32_t> CodePoints(std::string_view utf8)
+    {
+        std::vector<uint32_t> out;
+        for (size_t i = 0; i < utf8.size();)
+        {
+            const uint8_t c = uint8_t(utf8[i]);
+            const size_t n = c < 0x80 ? 1 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
+            uint32_t cp = n == 1 ? c : c & (0x7F >> n);
+            for (size_t k = 1; k < n && i + k < utf8.size(); k++)
+                cp = cp << 6 | (uint8_t(utf8[i + k]) & 0x3F);
+            out.push_back(cp);
+            i += n;
+        }
+        return out;
+    }
+
+    // Polish font: ASCII, then these at 0x81-0xF3 (anything else is '?').
+    inline constexpr std::pair<uint32_t, uint8_t> kPolishFont[] = {
+        { 0x0119, 0x81 }, { 0x0107, 0x82 }, { 0x0142, 0x83 }, { 0x015B, 0x84 },
+        { 0x0105, 0x85 }, { 0x017C, 0x86 }, { 0x0144, 0x87 }, { 0x017A, 0x88 },
+        { 0x0141, 0x8A }, { 0x0106, 0x8C }, { 0x201E, 0x8D }, { 0x201D, 0x8E },
+        { 0x2122, 0x8F }, { 0x2013, 0x91 }, { 0x0179, 0x94 }, { 0x00F3, 0xF3 },
+    };
+
+    inline std::string ToPolishFont(std::string_view utf8)
+    {
+        std::string out;
+        for (const uint32_t cp : CodePoints(utf8))
+        {
+            char c = cp < 0x80 ? char(cp) : '?';
+            for (const auto& [from, to] : kPolishFont)
+                if (from == cp)
+                    c = char(to);
+            out += c;
+        }
+        return out;
+    }
+
+    // memcard/LOCALE_<NAME>.LOC, the save system text by index: LOCH, LOCI
+    // (index table) and LOCL ({0, count}, offsets from its tag, UTF-16LE
+    // strings ending in two nulls), each chunk size counting its tag.
+    template <size_t N>
+    std::vector<uint8_t> BuildLoc(const std::string_view (&strings)[N])
+    {
+        std::vector<uint8_t> out;
+        auto u16 = [&](uint32_t v) {
+            out.push_back(uint8_t(v));
+            out.push_back(uint8_t(v >> 8));
+        };
+        auto u32 = [&](uint32_t v) { u16(v & 0xFFFF); u16(v >> 16); };
+        auto put32 = [&](size_t at, uint32_t v) {
+            for (int k = 0; k < 4; k++)
+                out[at + k] = uint8_t(v >> 8 * k);
+        };
+        const uint32_t count = uint32_t(N), loci = 16 + 4 * count;
+        auto tag = [&](const char* t) { out.insert(out.end(), t, t + 4); };
+        tag("LOCH"); u32(20); u32(1); u32(1); u32(loci + 20);
+        tag("LOCI"); u32(loci); u32(count); u32(0); u32(1);
+        for (uint32_t i = 2; i <= count; i++) { u16(i); u16(i - 1); }
+        const size_t locl = out.size();
+        tag("LOCL"); u32(0); u32(0); u32(count);
+        out.resize(out.size() + 4 * count);
+        for (uint32_t i = 0; i < count; i++)
+        {
+            put32(locl + 16 + 4 * i, uint32_t(out.size() - locl));
+            for (const uint32_t cp : CodePoints(strings[i]))
+                u16(cp);
+            u32(0);
+        }
+        out.resize((out.size() + 3) & ~size_t(3));
+        put32(locl + 4, uint32_t(out.size() - locl));
+        return out;
+    }
+
     inline bool EndsWithNoCase(std::string_view s, std::string_view end)
     {
         if (s.size() < end.size())
@@ -186,14 +275,14 @@ namespace game::language
         bool speech = false;         // the bank the game asks for, in the archive index
         bool englishSpeech = false;  // English's
         bool speechToEnglish = false;  // the fallback: its own bank is missing, English's is there
-        // The PAL build's disc only (Scan's palBuild): neither its own nor
+        // A PAL build's disc only (Scan's palBuild): neither its own nor
         // English's movies / speech, so the disc's own language's instead.
         const Language* movieRedirect = nullptr;
         const Language* speechRedirect = nullptr;
     };
 
-    // `palBuild`: the PAL (Spanish) executable runs, which asks for "_pal"
-    // movies itself.
+    // `palBuild`: a PAL executable runs (Spanish or German), which asks for
+    // "_pal" movies itself.
     inline Files Scan(const Language& l, const std::vector<std::string>& movies, const std::vector<uint8_t>& zdir,
         bool palBuild = false)
     {
@@ -254,8 +343,8 @@ namespace game::language
     std::string MenuNote(int32_t id);
 
     // This run's language instead of the setting's (main.cpp: the first run
-    // of a PAL (Spanish) install made by the installer, whose settings were
-    // loaded before the disc was known). Before the game boots.
+    // of a PAL install made by the installer, whose settings were loaded
+    // before the disc was known). Before the game boots.
     void SetLaunchLanguage(int32_t id);
 
     // The log's line, once at boot.

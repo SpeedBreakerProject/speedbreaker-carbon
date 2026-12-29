@@ -1,19 +1,26 @@
-// Tests for cpu/gpu_wait_backoff.h, the one GPU-wait back-off of both games:
-// when a Direct3D GPU wait's poll sleeps (after the wait has spun 20 us; a gap
-// over 200 us starts a new wait), that BackOff() goes through cpu/backoff.h
-// (every poll counted, the 50 us sleep timed by backoff::Sleep, nothing when
-// NFSMW_GPU_WAIT_BACKOFF=0 turns the kind off) on every platform the header
-// compiles for, macOS included since v0.2.0, and that each game's hang-check
-// hook backs off before the game's own check: Most Wanted's
-// (debug/d3d_waits.cpp) and NFS: Carbon's (game/carbon/d3d_waits.cpp), whose
-// lack of it spun a core (both files are read; ctest passes their paths).
-// backoff:: is this test's own stand-in (it records the calls), so the test
-// needs no runtime. From the repo root:
-//   clang++ -std=c++20 -O2 -Iruntime tests/gpu_wait_backoff_test.cpp -o build/gpu_wait_backoff_test
+// The Direct3D GPU waits of both games (debug/d3d_waits.cpp, one back-off
+// for both; game/carbon/d3d_waits.cpp): read, since both are hooks of the
+// games' own functions.
+//   1. The back-off: every poll counted, nothing when it's switched off
+//      (NFSMW_GPU_WAIT_BACKOFF=0), the first 20 us spun, then a block until
+//      the GPU writes what D3D polls (cpu/efficiency.h's kD3dSync) or a short
+//      sleep (cpu/backoff.h); each game's own place of the counters in D3D's
+//      device.
+//   2. Each game's hook of D3D's hang check backs off before the game's own
+//      check, with the check's arguments: Most Wanted's sub_825A5B20, NFS:
+//      Carbon's sub_826E0088 (its lack of it spun a core).
+//   3. A parked command processor (kCpSync) hears of every write pointer:
+//      each game's ring update, after the game's own.
+//   4. The generated code (ppc/, ppc-carbon/) still has what 1 to 3 rely on:
+//      the hang check reads the device from its arguments and the counters'
+//      address from there, and the ring update is the one that stores to the
+//      command processor's register from a device.
+// From the repo root:
+//   clang++ -std=c++20 -O2 tests/gpu_wait_backoff_test.cpp -o build/gpu_wait_backoff_test
 //   build/gpu_wait_backoff_test runtime/debug/d3d_waits.cpp runtime/game/carbon/d3d_waits.cpp
-#include <cpu/gpu_wait_backoff.h>
-
+//     runtime/gpu/command_processor.cpp ppc ppc-carbon     ("-": that game's code isn't there)
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -22,139 +29,163 @@
 static int g_failures = 0;
 #define CHECK(cond, ...) do { if (!(cond)) { g_failures++; printf("  FAIL %s:%d: %s: ", __FILE__, __LINE__, #cond); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-// The stand-in for cpu/backoff.cpp.
-namespace fake
-{
-    bool enabled = true;
-    int polls = 0, otherKinds = 0;
-    std::vector<std::chrono::microseconds> sleeps;
-}
-
-namespace backoff
-{
-    bool Enabled(Kind kind)
-    {
-        if (kind != kGpuWait)
-            fake::otherKinds++;
-        return fake::enabled;
-    }
-    void Sleep(Kind kind, std::chrono::microseconds time)
-    {
-        if (kind != kGpuWait)
-            fake::otherKinds++;
-        fake::sleeps.push_back(time);
-    }
-    void CountGpuWaitPoll()
-    {
-        fake::polls++;
-    }
-    void ZeroDelay(Kind) {}
-    void CountYield() {}
-}
-
 namespace
 {
-    using namespace std::chrono_literals;
-    using gpuwait::Clock;
-
-    void TestShouldSleep()
+    std::string Read(const std::filesystem::path& path)
     {
-        gpuwait::BackOffState s;
-        const Clock::time_point t0 = Clock::time_point{} + 1h;
-        CHECK(!gpuwait::ShouldSleep(s, t0), "a wait's first poll spins");
-        CHECK(!gpuwait::ShouldSleep(s, t0 + 10us), "10 us in: spins");
-        CHECK(!gpuwait::ShouldSleep(s, t0 + 19us), "19 us in: spins");
-        CHECK(gpuwait::ShouldSleep(s, t0 + 20us), "20 us in: sleeps");
-        // After a 50 us sleep the next poll is one wait still (BackOff sets lastPoll after its sleep).
-        s.lastPoll = t0 + 80us;
-        CHECK(gpuwait::ShouldSleep(s, t0 + 90us), "the same wait after a sleep: sleeps");
-        CHECK(gpuwait::ShouldSleep(s, t0 + 290us), "a 200 us gap is the same wait");
-        CHECK(!gpuwait::ShouldSleep(s, t0 + 491us), "a gap over 200 us is a new wait: spins");
-        CHECK(s.waitStart == t0 + 491us, "the new wait starts at its first poll");
-        CHECK(!gpuwait::ShouldSleep(s, t0 + 500us), "9 us into the new wait: spins");
-        CHECK(gpuwait::ShouldSleep(s, t0 + 512us), "21 us into the new wait: sleeps");
-    }
-
-    // Polls back to back for `spin`: how many sleeps BackOff() asked for.
-    size_t PollFor(std::chrono::microseconds spin, int& polls)
-    {
-        fake::sleeps.clear();
-        fake::polls = 0;
-        auto end = Clock::now() + spin;
-        polls = 0;
-        while (Clock::now() < end)
-        {
-            gpuwait::BackOff();
-            polls++;
-        }
-        return fake::sleeps.size();
-    }
-
-    void TestBackOff()
-    {
-        // Let any earlier wait's state lapse: a new wait.
-        auto idle = Clock::now() + 1ms;
-        while (Clock::now() < idle)
-        {
-        }
-        int polls = 0;
-        size_t sleeps = PollFor(2ms, polls);
-        CHECK(fake::polls == polls, "every poll counted for the log: %d of %d", fake::polls, polls);
-        CHECK(sleeps > 0, "a 2 ms wait sleeps (%d polls)", polls);
-        CHECK(sleeps < size_t(polls), "the wait's first 20 us spin: %zu sleeps in %d polls", sleeps, polls);
-        bool all50 = true;
-        for (auto t : fake::sleeps)
-            all50 = all50 && t == 50us;
-        CHECK(all50, "each sleep is 50 us");
-        CHECK(fake::otherKinds == 0, "only the GPU-wait kind is used");
-
-        // NFSMW_GPU_WAIT_BACKOFF=0 (backoff::Enabled false): spins, still counted.
-        fake::enabled = false;
-        sleeps = PollFor(2ms, polls);
-        CHECK(sleeps == 0, "off: no sleep (%zu)", sleeps);
-        CHECK(fake::polls == polls, "off: every poll still counted");
-        fake::enabled = true;
-    }
-
-    std::string Read(const char* path)
-    {
-        std::ifstream f(path);
+        std::ifstream f(path, std::ios::binary);
         std::stringstream ss;
         ss << f.rdbuf();
         return ss.str();
     }
 
-    // The hook (`opening`, then its body) calls gpuwait::BackOff() before the game's own check.
-    void TestHook(const char* path, const std::string& opening, const std::string& check)
+    // Without comments and white space.
+    std::string Squash(const std::string& source)
     {
-        std::string text = Read(path);
-        CHECK(!text.empty(), "%s unreadable", path);
-        CHECK(text.find("#include <cpu/gpu_wait_backoff.h>") != std::string::npos, "%s doesn't include the back-off", path);
-        CHECK(text.find("void BackOff(") == std::string::npos, "%s has a back-off of its own", path);
-        CHECK(text.find("backoff::Sleep") == std::string::npos, "%s sleeps by itself", path);
-        size_t body = text.find(opening + "\n{");
-        CHECK(body != std::string::npos, "%s: no %s", path, opening.c_str());
-        if (body == std::string::npos)
+        std::string out;
+        std::istringstream in(source);
+        for (std::string line; std::getline(in, line);)
+            for (char c : line.substr(0, line.find("//")))
+                if (c != ' ' && c != '\t' && c != '\r')
+                    out += c;
+        return out;
+    }
+
+    // The body of the function that starts with `opening` (squashed); empty: none.
+    std::string Body(const std::string& code, const std::string& opening)
+    {
+        const size_t at = code.find(opening + "{");
+        if (at == std::string::npos)
+            return {};
+        size_t i = at + opening.size();
+        int depth = 0;
+        for (size_t p = i; p < code.size(); p++)
+        {
+            if (code[p] == '{')
+                depth++;
+            else if (code[p] == '}' && --depth == 0)
+                return code.substr(i, p + 1 - i);
+        }
+        return {};
+    }
+
+    // Whether `parts` stand in `text` in this order.
+    bool InOrder(const std::string& text, const std::vector<std::string>& parts, std::string& missing)
+    {
+        size_t at = 0;
+        for (const std::string& part : parts)
+        {
+            at = text.find(part, at);
+            if (at == std::string::npos)
+            {
+                missing = part;
+                return false;
+            }
+            at += part.size();
+        }
+        return true;
+    }
+
+    void TestBackOff(const std::string& code)
+    {
+        printf("the back-off:\n");
+        const std::string body = Body(code, "voidBackOff(uint32_targs,uint8_t*base)");
+        CHECK(!body.empty(), "debug/d3d_waits.cpp has no BackOff");
+        std::string missing;
+        CHECK(InOrder(body, {
+            "backoff::CountGpuWaitPoll();", "if(!backoff::Enabled(backoff::kGpuWait))return;",
+            "if(now-lastPoll>std::chrono::microseconds(200))waitStart=now;", "lastPoll=now;",
+            "if(now-waitStart<std::chrono::microseconds(20))return;",
+            "if(efficiency::On(efficiency::kD3dSync)){", "d3dwaits::Watch(block);", "d3dwaits::Block()",
+            "elsebackoff::GpuWaitPoll(std::chrono::microseconds(50));", "lastPoll=Clock::now();" }, missing),
+            "not in its order: %s", missing.c_str());
+        CHECK(body.find("device+kCounterBlock") != std::string::npos, "the counters' block isn't the game's");
+        CHECK(code.find("#ifdefSB_GAME_CARBONconstexpruint32_tkCounterBlock=10768,kFenceIssued=10780;#else"
+                        "constexpruint32_tkCounterBlock=10384,kFenceIssued=10396;#endif") != std::string::npos,
+            "each game's place of the counters");
+    }
+
+    void TestHooks(const std::string& code, const std::string& carbon, const std::string& commandProcessor)
+    {
+        printf("the hooks:\n");
+        std::string missing;
+        // Most Wanted's, in its build only.
+        const std::string mw = Body(code, "SB_HOOK(sub_825A5B20)");
+        CHECK(InOrder(mw, { "guesttime::WaitWhileSuspended();", "BackOff(ctx.r3.u32,base);", "SB_ORIGINAL(sub_825A5B20)(ctx,base);" }, missing),
+            "Most Wanted's hang check: %s", missing.c_str());
+        CHECK(Body(code, "voidd3dwaits::Poll(uint32_targs,uint8_t*base)") == "{BackOff(args,base);}", "Poll isn't the back-off");
+        const std::string cb = Body(carbon, "PPC_FUNC(sub_826E0088)");
+        CHECK(InOrder(cb, { "guesttime::WaitWhileSuspended();", "d3dwaits::Poll(ctx.r3.u32,base);", "__imp__sub_826E0088(ctx,base);" }, missing),
+            "Carbon's hang check: %s", missing.c_str());
+        CHECK(carbon.find("backoff::") == std::string::npos, "Carbon's hook sleeps by itself");
+        // The ring's write pointer: the game's store first, then the wake.
+        CHECK(Body(commandProcessor, "SB_HOOK(sub_82596A20)") == "{SB_ORIGINAL(sub_82596A20)(ctx,base);gpu::WakeCommandProcessor();}",
+            "Most Wanted's ring update");
+        CHECK(Body(carbon, "PPC_FUNC(sub_826DB208)") == "{__imp__sub_826DB208(ctx,base);gpu::WakeCommandProcessor();}", "Carbon's ring update");
+    }
+
+    // The instructions of one recompiled function ("\t// lwz r31,0(r30)"), one a line.
+    std::string Instructions(const std::filesystem::path& ppc, const std::string& function)
+    {
+        const std::string opening = "PPC_FUNC_IMPL(__imp__" + function + ")";
+        std::error_code ec;
+        for (const auto& e : std::filesystem::directory_iterator(ppc, ec))
+        {
+            const std::string name = e.path().filename().string();
+            if (!name.starts_with("ppc_recomp.") || !name.ends_with(".cpp"))
+                continue;
+            const std::string text = Read(e.path());
+            const size_t at = text.find(opening);
+            if (at == std::string::npos)
+                continue;
+            std::string out;
+            std::istringstream in(text.substr(at, text.find("\n}\n", at) - at));
+            for (std::string line; std::getline(in, line);)
+                if (line.starts_with("\t// "))
+                    out += line.substr(4) + "\n";
+            return out;
+        }
+        return {};
+    }
+
+    struct Game
+    {
+        const char *name, *check, *update;
+        const char *device, *counters;  // the hang check's loads of them
+    };
+
+    void TestCode(const char* dir, const Game& g)
+    {
+        if (std::string(dir) == "-" || !std::filesystem::exists(dir))
+        {
+            printf("%s's code: not here (%s), not checked\n", g.name, dir);
             return;
-        size_t backOff = text.find("gpuwait::BackOff();", body);
-        size_t call = text.find(check + "(ctx, base);", body);
-        CHECK(backOff != std::string::npos && call != std::string::npos && backOff < call,
-            "%s: %s doesn't call gpuwait::BackOff() before %s", path, opening.c_str(), check.c_str());
+        }
+        printf("%s's code:\n", g.name);
+        std::string missing;
+        const std::string check = Instructions(dir, g.check);
+        CHECK(!check.empty(), "no %s in %s", g.check, dir);
+        CHECK(InOrder(check, { g.device, g.counters }, missing), "%s: no \"%s\"", g.check, missing.c_str());
+        const std::string update = Instructions(dir, g.update);
+        CHECK(InOrder(update, { "lis r11,32712", "stw r29,1812(r11)" }, missing), "%s: no \"%s\"", g.update, missing.c_str());
     }
 }
 
 int main(int argc, char** argv)
 {
     printf("gpu_wait_backoff_test\n");
-    TestShouldSleep();
-    TestBackOff();
-    if (argc >= 3)
+    if (argc < 6)
     {
-        TestHook(argv[1], "SB_HOOK(sub_825A5B20)", "SB_ORIGINAL(sub_825A5B20)");  // Most Wanted
-        TestHook(argv[2], "PPC_FUNC(sub_826E0088)", "__imp__sub_826E0088");       // NFS: Carbon
+        printf("usage: gpu_wait_backoff_test <debug/d3d_waits.cpp> <game/carbon/d3d_waits.cpp> <gpu/command_processor.cpp> <ppc or -> "
+               "<ppc-carbon or ->\n");
+        return 2;
     }
-    else
-        printf("  (the hooks' files not given: their checks skipped)\n");
+    const std::string code = Squash(Read(argv[1])), carbon = Squash(Read(argv[2])), commandProcessor = Squash(Read(argv[3]));
+    CHECK(!code.empty() && !carbon.empty() && !commandProcessor.empty(), "a file can't be read");
+    TestBackOff(code);
+    TestHooks(code, carbon, commandProcessor);
+    TestCode(argv[4], { "Most Wanted", "sub_825A5B20", "sub_82596A20", "lwz r31,0(r30)", "lwz r11,10384(r31)" });
+    TestCode(argv[5], { "NFS: Carbon", "sub_826E0088", "sub_826DB208", "lwz r29,0(r31)", "lwz r11,10768(r29)" });
     if (g_failures)
     {
         printf("%d FAILED\n", g_failures);

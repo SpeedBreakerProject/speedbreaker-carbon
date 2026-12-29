@@ -192,6 +192,17 @@ namespace
         cut.resize(23);
         CHECK(!InArchive(cut, "LANGUAGES\\POLISH.BIN"), "a cut-off entry is not read");
         CHECK(!InArchive({}, "LANGUAGES\\ENGLISH.BIN"), "no index: nothing");
+
+        // Polish text: the Polish font from UTF-8; a LOC.
+        CHECK(ToPolishFont("Zażółć gęślą jaźń „x” ™ ä")
+            == "Za\x86\xF3\x83\x82 g\x81\x84l\x85 ja\x88\x87 \x8Dx\x8E \x8F ?",
+            "Polish letters");
+        constexpr std::string_view one[] = { "ń" };
+        // LOCH 20, LOCI 20, LOCL 16 + 4 + text
+        const std::vector<uint8_t> loc = BuildLoc(one);
+        CHECK(loc.size() == 68, "LOC size");
+        CHECK(!memcmp(loc.data() + 40, "LOCL", 4) && loc[56] == 20, "LOC offset");
+        CHECK(loc[60] == 0x44 && loc[61] == 0x01 && !loc[62] && !loc[65], "LOC text");
     }
 
     void TestFiles()
@@ -399,6 +410,44 @@ namespace
     }
 }
 
+namespace
+{
+    // The European (PAL, German) disc: every language's text, German speech
+    // only (COPSPEECH_GE), and its 33 movies as <name>_german_pal.wmv. German
+    // is its own language, every other one gets its text and the German movies
+    // and speech. And each disc's default language (main.cpp).
+    void TestGermanDisc()
+    {
+        CHECK(DiscLanguage("pal-de") == kGerman && DiscLanguage("pal-es") == kSpanish && DiscLanguage("usa") == -1
+            && DiscLanguage("") == -1, "DiscLanguage");
+        CHECK(Find(kGerman) && std::string_view(Find(kGerman)->speech) == "ge", "German has its own speech bank");
+        std::vector<uint8_t> index;
+        PutHash(index, ArchiveHash("SOUND\\SPEECH\\COPSPEECH_GE.BIG"));
+        for (const Language& l : kLanguages)
+            PutHash(index, ArchiveHash(std::string("LANGUAGES\\") + l.disc + ".BIN"));
+        std::vector<std::string> movies;
+        for (const std::string& m : UsaMovies())
+            movies.push_back(m.substr(0, m.size() - std::string("_english_ntsc.wmv").size()) + "_german_pal.wmv");
+
+        Files de = Scan(L(kGerman), movies, index, true);
+        CHECK(de.text && de.pal && de.ownMovies && de.speech && !de.movieRedirect && !de.speechRedirect, "German on the German disc");
+        CHECK(Note(L(kGerman), de) == "Menus, race text, movies and speech in German.", "%s", Note(L(kGerman), de).c_str());
+        for (const Language& l : kLanguages)
+        {
+            if (l.id == kGerman)
+                continue;
+            Files f = Scan(l, movies, index, true);
+            CHECK(f.text && !f.ownMovies && f.movieRedirect && f.movieRedirect->id == kGerman, "%s: German movies", l.token);
+            CHECK(!f.speech && f.speechRedirect && f.speechRedirect->id == kGerman, "%s: German speech", l.token);
+            CHECK(SpeechIndexTo(kSpeechPickBegin + 0xE0, kSpeechCollection, 0, f.speechRedirect->id) == 2, "%s: record 2", l.token);
+        }
+        // Its boot passes 2 (German): the chosen language applies, English too.
+        for (uint32_t lr : kCallers)
+            for (const Language& l : kLanguages)
+                CHECK(BootLanguageFor(lr, kGerman, l.id, true) == (lr == kBootCall ? l.id : kGerman), "German boot %s lr %08X", l.token, lr);
+    }
+}
+
 int main()
 {
     TestTable();
@@ -408,6 +457,7 @@ int main()
     TestArchiveHash();
     TestFiles();
     TestPalDisc();
+    TestGermanDisc();
 
 #ifdef _WIN32
     // Windows has no mkdtemp (settings_keys_test's way): a folder named

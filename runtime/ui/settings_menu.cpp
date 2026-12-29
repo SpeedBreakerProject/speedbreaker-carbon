@@ -1,28 +1,39 @@
 // SpeedBreaker runtime. GPL-3.0-or-later (see COPYING).
 //
 // The settings menu, built from settings::Options(): one page per category,
-// one row per option. Made for a controller first: the D-pad picks a row,
-// left/right changes it, A toggles, LB/RB turn pages, B closes. The mouse
-// works too (a click selects a row, its arrows change it, the tabs turn
-// pages), and touch as the mouse (on iOS a drag scrolls the rows: ui.cpp).
+// one row per option, in settings::MenuOrder()'s order. Made for a
+// controller first: the D-pad picks a row, left/right changes it, A
+// toggles, LB/RB turn pages, B closes. The mouse works too (a click
+// selects a row, its arrows change it, the tabs turn pages), and touch as
+// the mouse (on iOS a drag scrolls the rows: ui.cpp).
 // Advanced also has Save Bug Report (report/bug_report.cpp), Check for
-// Updates (update_dialog.cpp), the build's identity (version and commit) and
-// the legal notice. The footer's last button is Quit Game, which asks first
-// (quit_game.h; not on iPhone or iPad).
+// Updates (update_dialog.cpp) with Check for Updates at Startup under it
+// (neither on Android's beta: update/check.h CheckOffered), the build's
+// identity (version and commit) and the legal notice. The footer's last
+// button is Quit Game, which asks first (quit_game.h; not on iPhone or
+// iPad); while a check (at startup or pressed) has found a newer version,
+// its first is "Update to v0.2.5", on every page, which opens the update
+// dialog with it.
 #include <stdafx.h>
 #include <game/game_info.h>
 #include "ui.h"
 #include "controls_legend.h"
 #include "quit_game.h"
 
+#include <apu/audio.h>       // the 7.1 Speakers row's note: the output's channels
 #include <game/language.h>  // the Language row's note: what the installed files give
 #include <gpu/renderer.h>    // Internal Resolution's labels: what each entry renders now
+#include <region/region.h>   // the ESRB row: USA only
 #include <report/report.h>
+#include <mods/mods.h>  // mod rows on the Mods page: downloaded or not
+#include <update/updater.h>  // the footer's "Update to v0.2.5"; CheckOffered: whether the rows are there
 #include <user/settings.h>
 #include <hid/key_map.h>     // the Controls page: one row per control, two keys each
-#ifdef SB_GAME_CARBON
 #include <hid/input.h>       // the Controller rows: player 1's controller, for the button pressed
+#ifdef SB_GAME_CARBON
 #include <game/carbon/controller_layout.h>  // ...and the actions they put on it
+#else
+#include <game/controller_layout.h>  // ...and the actions they put on it
 #endif
 #include <hid/wheel.h>       // the Wheel page: the device, its pedals and what they read
 #include <user/key_names.h>  // a key's name in the file, when SDL has none
@@ -33,11 +44,9 @@
 #include <imgui.h>
 #include <imgui_internal.h>  // ClosePopupToLevel: a dialog left open when the menu closed
 #include <SDL3/SDL_keyboard.h>  // a key row's label on this layout
-#ifdef SB_GAME_CARBON
 #include <SDL3/SDL_gamepad.h>   // the Controller rows read player 1's controller
 
 #include <bit>
-#endif
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
@@ -69,18 +78,15 @@ namespace ui
         constexpr const char* kNoKey = "none";
         // The Wheel page's Calibrate row (CalibrateRow; hid/wheel.h runs it).
         bool s_describedCal = false;  // the help line describes that row
-        // The Controls page's Controller rows (PadRow; NFS: Carbon's: Most
-        // Wanted's build of this source has none, its remap is its own
-        // branch's): the row waiting for a button (Count: none), what player
-        // 1's controller held when the wait began (a button counts once it
-        // goes down anew), and its Reset row.
-        bool s_describedPadReset = false;
-#ifdef SB_GAME_CARBON
+        // The Controls page's Controller rows (PadRow): the row waiting for a
+        // button (Count: none), what player 1's controller held when the wait
+        // began (a button counts once it goes down anew), and its Reset row.
         namespace pad = game::controller;
         pad::Action s_padWaiting = pad::Action::Count;
         uint32_t s_padHeld = 0;           // PadInputsHeld's bits when the wait began
         uint32_t s_padTaken = 0;          // the input a wait took, owned from ImGui until it's let go
-#endif
+        bool s_padWaitedThisFrame = false;
+        bool s_describedPadReset = false;
 
         void EndWait()
         {
@@ -88,7 +94,6 @@ namespace ui
             s_refused = SDL_SCANCODE_UNKNOWN;
         }
 
-#ifdef SB_GAME_CARBON
         void EndPadWait()
         {
             s_padWaiting = pad::Action::Count;
@@ -149,15 +154,6 @@ namespace ui
                 }
         }
 
-        bool PadWaiting() { return s_padWaiting != pad::Action::Count; }
-        bool PadTaken() { return s_padTaken != 0; }
-#else
-        // Most Wanted's build of this source: no Controller rows.
-        void EndPadWait() {}
-        bool PadWaiting() { return false; }
-        bool PadTaken() { return false; }
-#endif
-
         constexpr int kCategories = int(Category::Count);
 
 #if SB_QUIT_GAME
@@ -174,7 +170,7 @@ namespace ui
         {
             // Not while a Controller row waits for a button, or holds the one
             // it took: LB and RB are buttons it takes (PadRow).
-            if (PadWaiting() || PadTaken())
+            if (s_padWaiting != pad::Action::Count || s_padTaken)
                 return 0;
             int delta = 0;
             if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || ImGui::IsKeyPressed(ImGuiKey_Q, false))
@@ -194,16 +190,18 @@ namespace ui
         {
             if (c == Category::Wheel)
                 return hid::wheel::Found();
-            if (c == Category::Game)  // its one row, Language, isn't shown on iPhone and iPad
-                return !settings::Info(Id::GameLanguage).hidden;
-#if defined(__APPLE__) && TARGET_OS_IOS
 #ifdef SB_GAME_CARBON
+            if (c == Category::Game)  // no rows: Language isn't offered, the others are Most Wanted's
+                return false;
+#else
+            if (c == Category::Game)  // Language isn't shown on iPhone and iPad; Black Edition is, everywhere
+                return !settings::Info(Id::GameLanguage).hidden || !settings::Info(Id::BlackEdition).hidden;
+#endif
+            if (c == Category::Mods)
+                return mods::Available();
+#if defined(__APPLE__) && TARGET_OS_IOS
             if (c == Category::Controls)  // the keyboard's rows, or the controller's
                 return SDL_HasKeyboard() || hid::PlayerOneGamepad();
-#else
-            if (c == Category::Controls)
-                return SDL_HasKeyboard();
-#endif
 #endif
             return true;
         }
@@ -275,16 +273,27 @@ namespace ui
         // log says), but Internal Resolution's entries name the size they
         // render for the picture on this screen now ("1x (1280x800)" on a
         // Steam Deck filled; the table's "1x (720p)" is a 16:9 screen's),
-        // and Auto what it picked. No window: the table's.
+        // and Auto what it picked. Shadow Resolution's Auto names the map
+        // size it picked ("Auto (3600x1600)" on a Mac, "Auto (3200x3200)" on
+        // other GPUs at 2x), Shadow Edges' Auto its look ("Auto (Classic)"
+        // on a Steam Deck). No window: the table's.
         std::string ValueText(const settings::Option& o, double value)
         {
             std::string text = settings::FormatValue(o.id, value);
-            if (o.id == Id::InternalResolution && text != "?")
+            if (text == "?")
+                return text;
+            if (o.id == Id::ShadowEdges && int32_t(value) == int32_t(settings::ShadowEdgesMode::Auto))
+                return std::format("{} ({})", text, gpu::renderer::SmoothShadowEdges(int32_t(value)) ? "Smooth" : "Classic");
+            if (o.id == Id::InternalResolution || (o.id == Id::ShadowResolution && int32_t(value) == settings::kShadowResolutionAuto))
             {
                 uint32_t regionW = 0, regionH = 0;
                 video::FrameRegion(regionW, regionH);
-                if (regionW && regionH)
+                if (!regionW || !regionH)
+                    return text;
+                if (o.id == Id::InternalResolution)
                     return video::ResolutionLabel(text, gpu::renderer::InternalResolutionScale(int32_t(value), regionW, regionH));
+                const gpu::RenderScale shadow = gpu::renderer::ShadowResolutionScale(int32_t(value), regionW, regionH);
+                return std::format("{} ({}x{})", text, shadow.x.Size(1600), shadow.y.Size(1600));
             }
             return text;
         }
@@ -343,15 +352,123 @@ namespace ui
                 LogChange(o, stored, settings::Set(o.id, next));
         }
 
-        // A row the menu shows: not hidden, and Smooth Motion only where the
+        // A row's description in grey, under its status line.
+        void RowDescription(const settings::Option& o)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextWrapped("%s", o.description);
+            ImGui::PopStyleColor();
+        }
+
+        // Row of a downloadable mod (mods/mods.h): its folder, or null.
+        const char* ModKey(Id id)
+        {
+            const mods::Mod* mod = mods::FindMod(id);
+            return mod ? mod->key : nullptr;
+        }
+
+        // What A (Enter, a click) does on a mod row: opens the download dialog
+        // if the files are missing or older than the ones in the manifest.
+        enum class ModAction { None, Download, Update };
+        ModAction ModActionOf(Id id)
+        {
+            const char* key = ModKey(id);
+            if (!key)
+                return ModAction::None;
+            switch (mods::GetState(key).status)
+            {
+            case mods::Status::Missing: return ModAction::Download;
+            case mods::Status::UpdateAvailable: return ModAction::Update;
+            default: return ModAction::None;
+            }
+        }
+
+        // Status line of a mod row while it has an action. False: none.
+        // A choice that needs the missing mod says it does nothing yet.
+        bool ModActionLine(const settings::Option& o, double choice)
+        {
+            const ModAction action = ModActionOf(o.id);
+            if (action == ModAction::None)
+                return false;
+            PushAccentText();
+            if (action == ModAction::Update)
+                ImGui::TextUnformatted("Press A to update.");
+            else if (choice != o.defaultValue)
+                ImGui::TextUnformatted(
+                    "Not applied until the mod is downloaded. Press A to download.");
+            else
+                ImGui::TextUnformatted("Press A to download.");
+            PopAccentText();
+            return true;
+        }
+
+        // Row of a Restart option (Fixes, Mods): current state (currentText,
+        // or the entry label), description, restart note.
+        [[maybe_unused]] void RestartRow(const settings::Option& o, const char* (*currentText)(double choice) = nullptr)
+        {
+            const char* env = settings::EnvOverride(o.id);
+            const double choice = env ? settings::GetValue(o.id) : settings::GetStoredValue(o.id);
+            // A pack's row (four lines fit above the buttons): its value is on
+            // the row, so no "Current:" line; the developer switch, or files the
+            // list's checks turned away, instead of the description; then the
+            // pack's credit and notice from SpeedBreaker's pack list.
+            if (const mods::Mod* mod = mods::FindMod(o.id))
+            {
+                if (mods::packs::UnlistedAllowed())
+                {
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.94f, 0.35f, 0.31f, 1.0f));
+                    ImGui::TextWrapped("Developer switch NFSMW_MODS_UNLISTED is set: files that aren't on "
+                                       "SpeedBreaker's pack list are loaded too. For pack authors only.");
+                    ImGui::PopStyleColor();
+                }
+                else if (const uint64_t refused = mods::RefusedFiles())
+                    ImGui::TextDisabled("%llu file%s not on SpeedBreaker's pack list %s not loaded.",
+                        (unsigned long long)refused, refused == 1 ? "" : "s", refused == 1 ? "was" : "were");
+                else
+                    RowDescription(o);
+                if (const mods::packs::Pack* pack = mods::PackOf(*mod))
+                {
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                    ImGui::TextWrapped("%s %s", pack->credit, pack->notice);
+                    ImGui::PopStyleColor();
+                }
+            }
+            else
+            {
+                ImGui::TextDisabled("Current: %s.", currentText ? currentText(choice) : ValueText(o, choice).c_str());
+                RowDescription(o);
+            }
+            if (ModActionLine(o, choice))
+                ;  // the RESTART marker covers the rest
+            else if (env)
+                ImGui::TextDisabled("%s sets this for this run: %s. The choice here is saved for later runs.", env,
+                    ValueText(o, settings::GetValue(o.id)).c_str());
+            else if (settings::RestartPending(o.id))
+            {
+                PushAccentText();
+                ImGui::TextUnformatted("Takes effect the next time the game starts.");
+                PopAccentText();
+            }
+            else
+                ImGui::TextDisabled("Changes take effect the next time the game starts.");
+        }
+
+        // A row the menu shows: not hidden, a mod's only while its pack is on
+        // this platform's list (mods::RowOffered), and Smooth Motion only where the
         // display can show it (video::HfrOffered) or while it's on (so it
         // can be turned off from any screen).
         bool Shown(const settings::Option& o)
         {
-            if (o.hidden)
+            if (o.hidden || !mods::RowOffered(o.id))
                 return false;
+            if (o.id == Id::UpdateCheck)  // with Check for Updates, where there is one (not Android's beta)
+                return update::CheckOffered(update::ThisDevice());
             if (o.id == Id::SmoothMotion)
                 return video::HfrOffered() || settings::GetStoredValue(o.id) != 0.0 || settings::GetBool(o.id);
+#ifndef SB_GAME_CARBON
+            if (o.id == Id::HideEsrbDisclaimer)  // the non-US builds have no such notice
+                return region::Current() == region::Release::Usa;
+#endif
             return true;
         }
 
@@ -361,8 +478,7 @@ namespace ui
 #ifdef SB_GAME_CARBON
             return id >= Id::PadGas && id <= Id::PadPadDown;
 #else
-            (void)id;
-            return false;
+            return id >= Id::PadGas && id <= Id::PadBlacklist;
 #endif
         }
 
@@ -421,7 +537,8 @@ namespace ui
                 s_described = o.id;
             const float mid = RowLabel(labelPos, o.label);
 
-            // Markers after the label: set by the environment, waits for a restart.
+            // Markers after the label: mod files, set
+            // by the environment, waits for a restart.
             {
                 float x = labelPos.x + ImGui::CalcTextSize(o.label).x + 10.0f * s;
                 ImDrawList* draw = ImGui::GetWindowDrawList();
@@ -436,6 +553,24 @@ namespace ui
                     ImGui::PopFont();
                     x += size.x + pad.x * 2 + 6.0f * s;
                 };
+                if (const char* key = ModKey(o.id))
+                {
+                    switch (mods::GetState(key).status)
+                    {
+                    case mods::Status::Missing:
+                        marker("NOT DOWNLOADED", IM_COL32(0xF0, 0x5A, 0x4F, 0xFF));
+                        break;
+                    case mods::Status::UpdateAvailable:
+                        marker("UPDATE AVAILABLE",
+                            ImGui::GetColorU32(ImGuiCol_PlotLines));
+                        break;
+                    default:
+                        marker("DOWNLOADED", IM_COL32(0x5C, 0xC8, 0x6E, 0xFF));
+                        break;
+                    }
+                }
+                if (ModKey(o.id) && mods::packs::UnlistedAllowed())
+                    marker("UNLISTED FILES ON", IM_COL32(0xF0, 0x5A, 0x4F, 0xFF));
                 if (settings::EnvOverride(o.id))
                     marker("ENV", ImGui::GetColorU32(ImGuiCol_TextDisabled));
                 if (settings::RestartPending(o.id))
@@ -460,7 +595,12 @@ namespace ui
             // arrows change it, so a touch that only meant to look, or to
             // scroll, changes nothing. A pointer activates on its release.
             const bool byPointer = ImGui::IsMouseReleased(ImGuiMouseButton_Left);
-            if (activated && !byPointer && (o.type == settings::Type::Bool || o.type == settings::Type::Enum))
+            // A mod row with something to fetch opens the download dialog
+            // instead, on a click too; left/right still change it.
+            if (activated && !locked && ModActionOf(o.id) != ModAction::None)
+                mods::OpenDownloadDialog(ModKey(o.id));
+            else if (activated && !byPointer
+                && (o.type == settings::Type::Bool || o.type == settings::Type::Enum))
             {
                 delta = 1;
                 wrap = true;
@@ -607,7 +747,6 @@ namespace ui
             ImGui::PopID();
         }
 
-#ifdef SB_GAME_CARBON
         // The Controller section's heading, between the keyboard's rows and
         // the controller's (not a row: the cursor steps over it).
         void PadHeading()
@@ -716,7 +855,6 @@ namespace ui
             (void)s;
             ImGui::PopID();
         }
-#endif
 
         const char* BugReportValue()
         {
@@ -925,6 +1063,9 @@ namespace ui
 #if defined(__APPLE__) && TARGET_OS_IOS
                 ImGui::TextWrapped("Saves the recent logs, crash and hang reports, your settings, a system summary and a screenshot "
                                    "in one .zip in the Files app (" SB_IOS_APP_NAME " folder). Nothing is uploaded: send the file yourself.");
+#elif defined(__ANDROID__)
+                ImGui::TextWrapped("Saves the recent logs, crash and hang reports, your settings, a system summary and a screenshot "
+                                   "in one .zip in your Downloads folder (the Files app shows it). Nothing is uploaded: send the file yourself.");
 #else
                 ImGui::TextWrapped("Saves the recent logs, crash and hang reports, your settings, a system summary and a screenshot "
                                    "in one .zip on the Desktop (or the game's data folder). Nothing is uploaded: send the file yourself.");
@@ -987,19 +1128,16 @@ namespace ui
                 ImGui::PopStyleColor();
                 return;
             }
-#ifdef SB_GAME_CARBON
             if (s_describedPadReset)
             {
-                // Carbon's Options > Controls calls its layouts Configuration 1-7 (Most Wanted's: Control Type).
-                ImGui::TextWrapped("Puts every controller action back on the game's own buttons (Configuration 1 in the game's "
+                ImGui::TextWrapped("Puts every controller action back on the game's own buttons (" SB_GAME_CONTROL_TYPE " 1 in the game's "
                                    "Options > Controls).");
                 ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
                 ImGui::TextWrapped("%s", pad::IsDefault(pad::StoredLayout()) ? "The game's own controls are in use."
-                                                                             : "This layout is in use, whichever Configuration the game's options have.");
+                                                                             : "This layout is in use, whichever " SB_GAME_CONTROL_TYPE " the game's options have.");
                 ImGui::PopStyleColor();
                 return;
             }
-#endif
             if (s_described == Id::Count)
             {
                 ImGui::TextDisabled(" ");
@@ -1007,7 +1145,6 @@ namespace ui
                 return;
             }
             const settings::Option& o = settings::Info(s_described);
-#ifdef SB_GAME_CARBON
             if (IsPadOption(o.id))
             {
                 const pad::Action action = pad::Action(size_t(o.id) - size_t(Id::PadGas));
@@ -1026,7 +1163,6 @@ namespace ui
                 ImGui::PopStyleColor();
                 return;
             }
-#endif
             if (o.type == settings::Type::Key)
             {
                 const hid::keymap::Entry& e = hid::keymap::EntryOf(o.id);
@@ -1087,6 +1223,55 @@ namespace ui
                     ImGui::TextDisabled("Changes take effect the next time the game starts.");
                 return;
             }
+#ifndef SB_GAME_CARBON  // Most Wanted's own rows: Mods, Fixes, Black Edition
+            if (o.id == Id::HdHudMod)
+            {
+                RestartRow(o, [](double choice) {
+                    return choice != 0.0 ? "HD HUD textures" : "Original HUD textures";
+                });
+                return;
+            }
+            if (o.id == Id::MainMenuQuit)
+            {
+                RestartRow(o, [](double choice) { return choice != 0.0 ? "Quit enabled" : "Original behavior"; });
+                return;
+            }
+            if (o.id == Id::FixCopSpoilerDamage || o.id == Id::FixTimebug)
+            {
+                RestartRow(o, [](double choice) { return choice != 0.0 ? "Bugfix" : "Original behavior"; });
+                return;
+            }
+            if (o.id == Id::GamepadPrompts || o.id == Id::IntroVideos)
+            {
+                RestartRow(o);
+                return;
+            }
+            // Black Edition: what it adds, then when it applies (at launch, as
+            // Language: the game's flag is set before any of its code runs).
+            if (o.id == Id::BlackEdition)
+            {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                ImGui::TextWrapped("%s", o.description);
+                ImGui::PopStyleColor();
+                if (const char* env = settings::EnvOverride(o.id))
+                    ImGui::TextDisabled("%s sets this for this run: %s. The choice here is saved for later runs.", env,
+                        ValueText(o, settings::GetValue(o.id)).c_str());
+                else if (settings::RestartPending(o.id))
+                {
+                    PushAccentText();
+                    ImGui::TextUnformatted("Takes effect the next time the game starts.");
+                    PopAccentText();
+                }
+                else
+                    ImGui::TextDisabled("Changes take effect the next time the game starts.");
+                return;
+            }
+#endif
+            // 7.1 Speakers: what it does, then (below) what this output is.
+            // (Other rows show only the line below: their descriptions have
+            // been left out of the help line since the Controls page, PR #12.)
+            if (o.id == Id::Speakers71)
+                ImGui::TextWrapped("%s", o.description);
             // The experiment's finer scale wins over Screen Resolution's.
             if (float scale = video::PresentScaleOverride(); o.id == Id::PresentScale && scale > 0.0f)
                 ImGui::TextDisabled("NFSMW_PRESENT_SCALE sets %.2f for this run.", double(scale));
@@ -1105,10 +1290,59 @@ namespace ui
                 ImGui::TextDisabled("This screen shows 60 pictures a second: nothing to add here.");
             else if (o.id == Id::Hdr || o.id == Id::HdrFormat || o.id == Id::HdrStrength || o.id == Id::HdrPaperWhite)
                 ImGui::TextDisabled("In use: %s.", video::HdrStatus());
+            // What this output is, so a 7.1 owner can tell it applies.
+            else if (o.id == Id::Speakers71)
+            {
+                const int channels = apu::OutputChannels();
+                if (apu::SurroundOnBothPairs())
+                    ImGui::TextDisabled("In use: 7.1, the surround channels on both pairs.");
+                else if (channels == 8)
+                    ImGui::TextDisabled("This output is 7.1 (8 channels).%s",
+                        settings::GetBool(o.id) ? "" : " Off: one of its surround pairs is silent.");
+                else if (channels > 0)
+                    ImGui::TextDisabled("This output has %d channel%s, not 7.1: nothing changes here.", channels, channels == 1 ? "" : "s");
+                else
+                    ImGui::TextDisabled("No sound output.");
+            }
             else if (o.apply == settings::Apply::Restart)
                 ImGui::TextDisabled("Changes take effect the next time the game starts.");
             else if (std::string note = o.id == Id::FrameRate ? video::AutoFrameRateNote() : std::string(); !note.empty())
                 ImGui::TextDisabled("%s", note.c_str());  // what Auto runs at now
+#ifdef SB_GAME_CARBON
+            else if (o.id == Id::HideXboxLiveEntry)
+            {
+                ImGui::TextDisabled("Current: %s", settings::GetBool(o.id) ? "Hidden." : "Shown.");
+                RowDescription(o);
+            }
+#else
+            else if (o.id == Id::HideEsrbDisclaimer || o.id == Id::HideXboxLiveEntry)
+            {
+                ImGui::TextDisabled("Current: %s", settings::GetBool(o.id) ? "Hidden." : "Shown.");
+                RowDescription(o);
+            }
+            else if (o.id == Id::InGameTraxSkip)
+            {
+                ImGui::TextDisabled("Current: %s", settings::GetBool(o.id) ? "Allow skip." : "Original behavior.");
+                RowDescription(o);
+            }
+            else if (o.id == Id::PercentComplete1Lap)
+            {
+                ImGui::TextDisabled("Current: %s", settings::GetBool(o.id) ? "Percent complete." : "Original behavior.");
+                RowDescription(o);
+            }
+            else if (o.id == Id::FixBustedScenes || o.id == Id::FixLeaderboardRefresh
+                || o.id == Id::FixPursuitCrashes || o.id == Id::FixStuckWeather)
+            {
+                ImGui::TextDisabled("Current: %s", settings::GetBool(o.id) ? "Bugfix." : "Original behavior.");
+                RowDescription(o);
+            }
+            else if (o.id == Id::Subtitles || o.id == Id::MirrorInChaseCams
+                || o.id == Id::TipsOnLoadscreens)
+            {
+                ImGui::TextDisabled("Current: %s.", ValueText(o, settings::GetValue(o.id)).c_str());
+                RowDescription(o);
+            }
+#endif
             // The wheel the page is about - and, for the two rows that need
             // its motors, whether this system can drive them at all (on a Mac
             // only the wheels SDL's own Logitech driver takes: hid/wheel.h).
@@ -1158,12 +1392,17 @@ namespace ui
         TitleText("Settings", "View + Menu on a controller, or tap with three fingers");
 #elif defined(__APPLE__)
         TitleText("Settings", "F1 or Cmd+, / Back + Start");
+#elif defined(__ANDROID__)
+        // A phone: touch, or the controller's chord (as ui/menu_hint.h words
+        // it there). F1 works too, but a phone rarely has a keyboard.
+        TitleText("Settings", "Tap with three fingers, or Back + Start on a controller");
 #else
         TitleText("Settings", "F1 / Back + Start");
 #endif
 
         // Pages: LB/RB (Q/E) or the tabs; not under a dialog, which keeps them.
-        const bool dialog = ImGui::IsPopupOpen("reset") || UpdateDialogOpen() || QuitPromptOpen();
+        const bool dialog = ImGui::IsPopupOpen("reset") || UpdateDialogOpen()
+            || DownloadDialogOpen() || QuitPromptOpen();
         if (int delta = dialog ? 0 : PageDelta())
         {
             Category next = s_category;
@@ -1207,21 +1446,41 @@ namespace ui
         // its own (PadRow reads the controller itself): the cursor stays on
         // the row and neither A nor B acts on the menu. The input a wait took
         // stays the row's until it's let go.
-        if (PadWaiting() && s_category != Category::Controls)
+        if (s_padWaiting != pad::Action::Count && s_category != Category::Controls)
             EndPadWait();
-        const bool padWasWaiting = PadWaiting();
-#ifdef SB_GAME_CARBON
+        const bool padWasWaiting = s_padWaiting != pad::Action::Count;
         s_padTaken &= PadInputsHeld();
         if (padWasWaiting || s_padTaken)
             for (ImGuiKey key = ImGuiKey_GamepadStart; key <= ImGuiKey_GamepadRStickDown; key = ImGuiKey(key + 1))
                 ImGui::SetKeyOwner(key, ImHashStr("controller-row"));
-#endif
         s_describedPadReset = false;
         // For the B check at the end: B's nav cancel (in ImGui's NewFrame,
         // before this) takes the waiting row's focus, and KeyRow then ends
         // the wait before that check could see it.
         const bool wasWaiting = s_waiting != Id::Count;
-        if (ImGui::BeginTabBar("pages", ImGuiTabBarFlags_NoTooltip))
+        // Stretch the tabs to fill the bar (padding not below 8px)
+        float tabPadding = ImGui::GetStyle().FramePadding.x;
+        {
+            float names = 0.0f;
+            int tabs = 0;
+            for (int c = 0; c < kCategories; c++)
+                if (PageShown(Category(c)))
+                {
+                    names += ImGui::CalcTextSize(settings::CategoryName(Category(c))).x;
+                    tabs++;
+                }
+            if (tabs > 0)
+            {
+                // tab = name + padding*2 + 1px, see TabItemCalcSize
+                float room = ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemInnerSpacing.x * (tabs - 1) - names - tabs;
+                tabPadding = std::max(std::floor(room / (2 * tabs)), 8.0f * s);
+            }
+        }
+        // BeginTabBar keeps its own copy of the padding for the labels, so it needs it too
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(tabPadding, ImGui::GetStyle().FramePadding.y));
+        const bool tabBar = ImGui::BeginTabBar("pages", ImGuiTabBarFlags_NoTooltip);
+        ImGui::PopStyleVar();
+        if (tabBar)
         {
             for (int c = 0; c < kCategories; c++)
             {
@@ -1230,7 +1489,9 @@ namespace ui
                     continue;
                 ImGuiTabItemFlags tabFlags = (s_tabPending && category == s_category) ? ImGuiTabItemFlags_SetSelected : 0;
                 ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+                ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(tabPadding, ImGui::GetStyle().FramePadding.y));
                 bool open = ImGui::BeginTabItem(settings::CategoryName(category), nullptr, tabFlags);
+                ImGui::PopStyleVar(); // tabs only, not the page
                 ImGui::PopItemFlag();
                 if (!open)
                     continue;
@@ -1247,7 +1508,7 @@ namespace ui
                 if (focusFirst)
                     s_focusFirstRow = false;
 
-                float footer = ImGui::GetTextLineHeightWithSpacing() * 3.0f + ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 3;
+                float footer = ImGui::GetTextLineHeightWithSpacing() * 4.0f + ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 3;
                 // A row's highlight reaches half an item spacing past the
                 // row (Selectable pads itself to meet its neighbours), and
                 // its focus outline a pixel or so further: so past the first
@@ -1266,19 +1527,17 @@ namespace ui
                     if (category == Category::Controls)
                     {
                         valueWidth = 2 * KeyCellWidth() + KeyCellGap();
-#ifdef SB_GAME_CARBON
                         for (const char* text : { "Press a button", "Default", "Reset" })
                             valueWidth = std::max(valueWidth, ImGui::CalcTextSize(text).x);
                         for (const auto& in : pad::kInputTable)
                             valueWidth = std::max(valueWidth, ImGui::CalcTextSize(in.label).x);
-#endif
                     }
                     else
                         for (const auto& o : settings::Options())
                             if (o.category == category && Shown(o))
                                 valueWidth = std::max(valueWidth, ValueWidth(o));
                     if (category == Category::Advanced)
-                        for (const char* text : { "Saving...", "Checking...", UpdateRowValue() })
+                        for (const char* text : { "Saving...", "Checking...", "Couldn't check (offline)", UpdateRowValue() })
                             valueWidth = std::max(valueWidth, ImGui::CalcTextSize(text).x);
                     if (category == Category::Wheel)
                         for (const char* text : { "Start", "17/17" })
@@ -1297,7 +1556,6 @@ namespace ui
                                 KeyRow(e, valueWidth, focusFirst);
                                 focusFirst = false;
                             }
-#ifdef SB_GAME_CARBON
                             PadHeading();
                             for (size_t i = 0; i < pad::kActions; i++)
                                 PadRow(pad::Action(i), valueWidth, false);
@@ -1308,11 +1566,10 @@ namespace ui
                                 fprintf(stderr, "[settings] menu: controller: reset to the default layout\n");
                                 SetPadLayout(pad::DefaultLayout());
                             }
-#endif
                         }
                         else
-                            for (const auto& o : settings::Options())
-                                if (o.category == category && Shown(o))
+                            for (Id id : settings::MenuOrder())
+                                if (const auto& o = settings::Info(id); o.category == category && Shown(o) && o.id != Id::UpdateCheck)
                                 {
                                     OptionRow(o, valueWidth, focusFirst);
                                     focusFirst = false;
@@ -1322,7 +1579,13 @@ namespace ui
                         if (category == Category::Advanced)
                         {
                             BugReportRow(valueWidth);
-                            UpdateRow(valueWidth);
+                            // Check for Updates and the startup check's switch under
+                            // it, where there is one (not Android's beta).
+                            if (Shown(settings::Info(Id::UpdateCheck)))
+                            {
+                                UpdateRow(valueWidth);
+                                OptionRow(settings::Info(Id::UpdateCheck), valueWidth, false);
+                            }
                         }
                         ImGui::EndTable();
                     }
@@ -1355,7 +1618,7 @@ namespace ui
         ImGui::Separator();
         HelpLine();
 
-        // Buttons (the help above runs to one, two or three lines).
+        // Buttons (the help above runs to up to four lines).
         ButtonRowAtBottom();
         bool anyChanged = false;
         // The Wheel page's pedal axes are hidden options, and Reset page
@@ -1364,6 +1627,17 @@ namespace ui
         for (const auto& o : settings::Options())
             if (o.category == s_category && (Shown(o) || (o.hidden && hiddenCounts) || IsPadOption(o.id)) && !settings::IsDefault(o.id))
                 anyChanged = true;
+        // A newer version (update/updater.h): first, so Down from the rows
+        // lands on it.
+        if (const std::string update = update::FooterLabel(); !update.empty())
+        {
+            PushAccentText();
+            const bool pressed = ImGui::Button(update.c_str());
+            PopAccentText();
+            if (pressed)
+                ShowUpdateDialog();
+            ImGui::SameLine();
+        }
         ImGui::BeginDisabled(!anyChanged);
         if (ImGui::Button("Reset page"))
             ImGui::OpenPopup("reset");
@@ -1385,14 +1659,21 @@ namespace ui
         {
             // (The Controls page leaves out "D-pad: choose": with Quit Game in the
             // footer its legend was wider than the window and lost "B: close".)
-            // The Controller rows have no Y (ui/controls_legend.h). A waiting
-            // one's legend names no LB, RB or B (buttons it takes).
-            const ui::controls::Row row = PadWaiting()   ? ui::controls::Row::ControllerWaiting
+            // Shorter where the footer's buttons leave less room (the update
+            // button), never cut: "B: close" stays. The Controller rows have
+            // no Y (ui/controls_legend.h).
+            // A waiting Controller row's legend names no LB, RB or B (buttons
+            // it takes): "Start: cancel" stays.
+            const bool padWaiting = s_padWaiting != pad::Action::Count;
+            const ui::controls::Row row = padWaiting   ? ui::controls::Row::ControllerWaiting
                 : s_describedPadReset                    ? ui::controls::Row::ControllerReset
                 : IsPadOption(s_described)               ? ui::controls::Row::Controller
                                                          : ui::controls::Row::Keyboard;
             const char* legend = s_category == Category::Controls ? ui::controls::Legend(row)
                                                                  : "D-pad: choose, change   LB RB: page   B: close";
+            for (const char* shorter : { padWaiting ? "Start: cancel" : "LB RB: page   B: close", padWaiting ? "Start: cancel" : "B: close" })
+                if (ImGui::GetCursorPosX() + ImGui::CalcTextSize(legend).x > ImGui::GetWindowContentRegionMax().x)
+                    legend = shorter;
             float w = ImGui::CalcTextSize(legend).x;
             ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - w));
             ImGui::TextDisabled("%s", legend);
@@ -1429,6 +1710,8 @@ namespace ui
             ImGui::EndPopup();
         }
         if (DrawUpdateDialog())
+            popup = true;
+        if (DrawDownloadDialog())
             popup = true;
 #if SB_QUIT_GAME
         if (DrawQuitPrompt())
@@ -1468,11 +1751,12 @@ namespace ui
         if (ImGuiContext* g = ImGui::GetCurrentContext(); g && g->OpenPopupStack.Size > 0)
             ImGui::ClosePopupToLevel(0, false);
         ForgetUpdateDialog();
+        ForgetDownloadDialog();
     }
 
     bool SettingsMenuWaitsForPad()
     {
-        return PadWaiting();
+        return s_padWaiting != pad::Action::Count;
     }
 
     bool SettingsMenuTakesKey(const SDL_KeyboardEvent& key)

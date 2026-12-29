@@ -60,7 +60,7 @@ namespace
 #ifdef SB_GAME_CARBON
         printf("Carbon's teal\n");
         CHECK(Near(ui::theme::kAccent.r, 0x48 / 255.0f) && Near(ui::theme::kAccent.g, 0xE0 / 255.0f) && Near(ui::theme::kAccent.b, 0xE0 / 255.0f),
-            "strokes: #48E0E0 (carbon/DECISIONS.md: the HUD's gauges)");
+            "strokes: #48E0E0 (the HUD's gauges)");
         CHECK(Near(ui::theme::kAccentFill.r, 0x80 / 255.0f) && Near(ui::theme::kAccentFill.g, 0xD0 / 255.0f) && Near(ui::theme::kAccentFill.b, 0xE0 / 255.0f),
             "fills: #80D0E0 (the menu frame)");
         // Not amber: blue and green over red, by a wide margin.

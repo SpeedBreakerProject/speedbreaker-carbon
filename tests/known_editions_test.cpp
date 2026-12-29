@@ -6,7 +6,9 @@
 // (Most Wanted) and known_editions_carbon_test (-DSB_GAME_CARBON). Given
 // installer.cpp (ctest passes it), it also checks that CheckGameVersion, the
 // one check behind the installer screen, --install and --verify, asks before
-// its generic message and logs the line.
+// its generic message and logs the line. And what the installer says it needs
+// (NeededDisc: the end of its messages for a file that isn't the disc) names
+// this build's game.
 #include <game/game_info.h>
 #include <install/manifest.h>
 
@@ -68,6 +70,17 @@ namespace
 #endif
     }
 
+    void Needed()
+    {
+        const std::string needed = NeededDisc();
+#ifdef SB_GAME_CARBON
+        CHECK(needed == "SpeedBreaker: Carbon supports the USA Collector's Edition of Need for Speed: Carbon. Other editions aren't "
+            "supported yet.", "%s", needed.c_str());
+#else
+        CHECK(needed.starts_with("SpeedBreaker needs a copy of the Xbox 360 disc of Need for Speed: Most Wanted, the USA"), "%s", needed.c_str());
+#endif
+    }
+
     // CheckGameVersion's body in installer.cpp.
     std::string CheckGameVersionBody(const std::string& path)
     {
@@ -106,6 +119,7 @@ namespace
 int main(int argc, char** argv)
 {
     Table();
+    Needed();
     if (argc > 1)
         Installer(argv[1]);
     else

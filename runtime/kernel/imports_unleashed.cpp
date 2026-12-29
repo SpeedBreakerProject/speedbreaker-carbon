@@ -155,6 +155,7 @@ uint32_t ExGetXConfigSetting(uint16_t Category, uint16_t Setting, void* Buffer, 
                 default:
                     return 1;
             }
+            break;
         }
 
         case 0x0003:
@@ -194,6 +195,7 @@ uint32_t ExGetXConfigSetting(uint16_t Category, uint16_t Setting, void* Buffer, 
                 default:
                     return 1;
             }
+            break;
         }
     }
 
@@ -229,7 +231,7 @@ uint32_t RtlUnicodeToMultiByteN(char* MultiByteString, uint32_t MaxBytesInMultiB
 }
 
 // SpeedBreaker: a no-op on every platform (Unleashed set the host thread's
-// priority on Windows only); thread priorities are PLAN.md P4's.
+// priority on Windows only); the runtime sets its own threads' where needed.
 void KeSetBasePriorityThread(GuestThreadHandle* hThread, int priority)
 {
 }

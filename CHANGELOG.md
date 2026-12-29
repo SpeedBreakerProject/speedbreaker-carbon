@@ -4,6 +4,82 @@ What changed in each SpeedBreaker: Carbon release, newest first. Each release's 
 start from its entry here, and the game shows the entry once, the first time a new version starts
 (offline: it's built into the game).
 
+## v0.1.5
+
+### What's new
+
+- **Cops in Quick Race** (pull request #13 by HungryManticore): Quick Race > Quick Race Options
+  has a Cops row for city races such as Circuit, Sprint and Speedtrap. On puts the police in the
+  race. The original game has all of this, but never showed the row. Off by default, and not in
+  split screen or with Tracking Mode on Ranked. On Circuit it takes the place of Tracking Mode,
+  which stays on Unranked there.
+- **Motion Blur Off** (GitHub issue #9, asked for by Igor4276): Settings > Graphics > Motion
+  Blur has Original, the default, and Off. Off removes the game's screen-wide blur at speed and
+  keeps the rest of the picture.
+- **Sharper menus, HUD and movies**: above 1x Internal Resolution, the text, icons and panels
+  are enlarged with a sharper filter instead of a blur, and so are the game's 720p movies.
+  Settings > Graphics > Sharper UI and Movie Upscaling turn it off.
+- **The first race after installing or updating starts with whole pictures**: until now parts of
+  them were missing for its first seconds. The game now waits until its shaders are built, once:
+  2 to 3 seconds on an M1 Pro Mac, 3 to 4 on a laptop with Intel graphics.
+- **Faster on Intel's built-in graphics, with the same picture**: about 6% more frames on a
+  laptop with UHD 620 graphics (Windows).
+- **Internal Resolution 0.75x**: a step below 1x, for slow graphics chips. The picture is a
+  little softer. On a laptop with Intel UHD 620 graphics, a race's start runs at 45 fps instead
+  of 38.
+- **Less work for the CPU** on Macs, iPhones, iPads, the Steam Deck and the Steam Machine (from
+  Simonxdd's work on Most Wanted): the game sleeps while it waits, instead of checking again and
+  again. On an M1 Pro Mac at 2x, a race's start takes 87% of one CPU core instead of 114%.
+- **Hide Xbox Live Entries** (GitHub issue #14, asked for by osricen): Settings > Fixes, off by
+  default. On, the menus leave out what needs Xbox Live, which isn't available here: Quick Match
+  and Custom Match; in Quick Race, the online race types Pursuit Tag and Pursuit Knockout and
+  the Xbox Live game mode; the leaderboard and Xbox Live player stats in Statistics; the
+  marketplace in the car shop; Xbox Live in Options; and the buttons for it in My Cars,
+  Challenge Series, Reward Cards and Photo Mode.
+- **No more "Cannot connect to Xbox Live!" at the start** (GitHub issue #14, asked for by
+  osricen): for a new player, or without a saved alias, the game tried to sign in to Xbox Live
+  as the main menu opened. It no longer does that by itself.
+- **Player 1 follows the controller you last pressed**, with no setting needed. In split screen,
+  player 1 keeps the controller used before it began.
+- **Check for Updates** works on Windows too, and can look by itself: Settings > Advanced >
+  Check for Updates at Startup, off by default.
+- The reflections on the cars are drawn with four samples a pixel, as the game asks for. Their
+  edges are a little smoother. Not on Intel's built-in graphics, where they would cost up to 10%
+  of the speed.
+- 7.1 Speakers (Settings > Audio, off by default): the surround channels play on both pairs of a
+  7.1 speaker system.
+- Settings > Graphics: Internal Resolution is now the first row, and a one-time note says how to
+  open the settings, until you've opened them yourself (both from GitHub issue #14).
+
+### Fixes
+
+- **A crash in pursuits** (GitHub issue #12, reported by sharezaboi): when your pursuit ended
+  while the police were still chasing another driver, and you were standing still or nearly so,
+  for example in a hiding spot, the game could crash.
+- **The sound on Windows with stereo speakers or headphones** (GitHub issue #15, reported by
+  osricen): the game played about 10 dB quieter than it should. SpeedBreaker now mixes its 5.1
+  sound down itself, at the game's own level, with a limiter that keeps the loudest moments from
+  distorting. If you turned the Windows volume up for SpeedBreaker: Carbon, you can turn it back
+  down.
+- **The mini-map's roads meet**: where two pieces of the mini-map join, roads jumped by a pixel
+  or more.
+- **The maps on 16:10 and 4:3 screens** (a Steam Deck, many Macs): a strip of the map showed
+  above and below the black bars. The bars now reach the screen's edges.
+- Mac: Cmd+, opens and closes the settings. One press did both at once, so nothing seemed to
+  happen.
+- Mac: the wired Redgear Pro controller works (reported by safwanchapz2025-hub for Most Wanted,
+  its GitHub issue #123). It was listed, but nothing it sent arrived.
+- A game copy set up by hand with files missing or cut short is no longer started, where it
+  crashed: the game says so and the log names the files.
+- When the graphics driver stops answering, the game closes within a few seconds and writes a
+  crash report.
+- SteamOS: the launcher deletes the libraries an update left in `lib/`, and says so if the
+  system is too old for the download.
+- Steam Frame: faster drawing (the driver draws straight to memory).
+- Windows: an install into a folder you choose puts a shortcut in it, and the installer's last
+  page offers one for the desktop.
+- RecompLauncher on Linux starts `speedbreaker.sh`.
+
 ## v0.1.4
 
 ### What's new
